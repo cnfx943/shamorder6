@@ -1,0 +1,94 @@
+workflows:
+  android-apk-build:
+    name: Build ShamOrder Android APK
+    max_build_duration: 30
+    environment:
+      flutter: stable
+      groups:
+        - shamorder_env # Define SUPABASE_URL, SUPABASE_ANON_KEY, GOOGLE_MAPS_API_KEY in Codemagic
+    scripts:
+      - name: Security secret scan (fail build on hardcoded secrets)
+        script: |
+          if grep -rnE "(AIza[0-9A-Za-z\-_]{20,}|service_role|admin123|SHAM-ORDER-DEMO-9081|['\"](1111|2222)['\"])" lib/; then
+            echo "ERROR: Hardcoded secret or demo credential detected in lib/"
+            exit 1
+          fi
+      - name: Initialize missing platform folders safely
+        script: |
+          if [ ! -d "android" ]; then
+            flutter create --org com.shamorder --project-name shamorder --platforms=android,ios .
+          fi
+      - name: Configure Android permissions and Google Maps API key
+        script: |
+          python3 - << 'EOF'
+          import os, re
+          from pathlib import Path
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          if not manifest.exists():
+              print("WARNING: AndroidManifest.xml not found, skipping Maps injection.")
+              raise SystemExit(0)
+
+          text = manifest.read_text(encoding="utf-8")
+
+          # Ensure required network & GPS permissions
+          perms = [
+              "android.permission.INTERNET",
+              "android.permission.ACCESS_NETWORK_STATE",
+              "android.permission.ACCESS_FINE_LOCATION",
+              "android.permission.ACCESS_COARSE_LOCATION",
+          ]
+          perm_lines = []
+          for p in perms:
+              if p not in text:
+                  perm_lines.append(f'    <uses-permission android:name="{p}" />')
+          if perm_lines:
+              text = text.replace(
+                  "<application",
+                  "\n".join(perm_lines) + "\n    <application",
+                  1,
+              )
+
+          # Inject Google Maps API key from Codemagic environment variable
+          maps_key = os.environ.get("GOOGLE_MAPS_API_KEY", "").strip()
+          if not maps_key:
+              print("WARNING: GOOGLE_MAPS_API_KEY is empty in shamorder_env; map tiles will not load.")
+          else:
+              meta = (
+                  f'        <meta-data\n'
+                  f'            android:name="com.google.android.geo.API_KEY"\n'
+                  f'            android:value="{maps_key}" />'
+              )
+              if "com.google.android.geo.API_KEY" in text:
+                  text = re.sub(
+                      r'<meta-data[^>]*com\.google\.android\.geo\.API_KEY[^>]*/>',
+                      meta.strip(),
+                      text,
+                      flags=re.S,
+                  )
+              else:
+                  text = text.replace(
+                      "</application>",
+                      meta + "\n    </application>",
+                      1,
+                  )
+              print("OK: Injected GOOGLE_MAPS_API_KEY into AndroidManifest.xml")
+
+          manifest.write_text(text, encoding="utf-8")
+          EOF
+      - name: Get Flutter packages
+        script: flutter pub get
+      - name: Static analysis
+        script: flutter analyze
+      - name: Run unit & widget tests
+        script: flutter test
+      - name: Build release APK (no hardcoded secrets)
+        script: |
+          flutter build apk --release \
+            --dart-define=ENABLE_LOCAL_DEMO=false \
+            --dart-define=ENABLE_STAFF_PORTAL=false \
+            --dart-define=SUPABASE_URL=$SUPABASE_URL \
+            --dart-define=SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY \
+            --dart-define=GOOGLE_MAPS_API_KEY=$GOOGLE_MAPS_API_KEY
+    artifacts:
+      - build/app/outputs/flutter-apk/app-release.apk

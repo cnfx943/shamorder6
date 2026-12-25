@@ -1,0 +1,41 @@
+name: Deploy Supabase (migrations + edge functions)
+
+on:
+  workflow_dispatch:
+    inputs:
+      deploy_functions:
+        description: "Also deploy edge functions (true/false)"
+        required: false
+        default: "true"
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Check secrets
+        run: |
+          for v in SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD PROJECT_REF; do
+            if [ -z "${!v}" ]; then echo "::error::Missing GitHub secret for $v"; exit 1; fi
+          done
+
+      - name: Link project
+        run: supabase link --project-ref "$PROJECT_REF" --password "$SUPABASE_DB_PASSWORD"
+
+      - name: Apply migrations (0001 .. 0020)
+        run: supabase db push --password "$SUPABASE_DB_PASSWORD" --include-all
+
+      - name: Deploy edge functions
+        if: ${{ github.event.inputs.deploy_functions != 'false' }}
+        run: |
+          for fn in admin_create_employee admin_set_employee_password auth_send_otp notify_push; do
+            supabase functions deploy "$fn" --project-ref "$PROJECT_REF"
+          done

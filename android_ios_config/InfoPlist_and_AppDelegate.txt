@@ -1,0 +1,8 @@
+1) داخل ios/Runner/Info.plist أضف:
+<key>NSLocationWhenInUseUsageDescription</key>
+<string>يحتاج تطبيق شام أوردر لموقعك الحالي لحساب المسافة ووقت التوصيل.</string>
+
+2) داخل ios/Runner/AppDelegate.swift أضف:
+import GoogleMaps
+// داخل application(_:didFinishLaunchingWithOptions:)
+GMSServices.provideAPIKey("YOUR_GOOGLE_MAPS_API_KEY")

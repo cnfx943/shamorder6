@@ -1,0 +1,5 @@
+project_id = "shamorder"
+
+# Database webhook calls carry x-webhook-secret instead of a user JWT.
+[functions.notify_push]
+verify_jwt = false

@@ -1,0 +1,37 @@
+name: shamorder
+description: شام أوردر — تطبيق توصيل الطعام والسوبر ماركت لدمشق وريفها (18 منطقة) مع Google Maps API وSupabase، شام كاش، وتطبيع الرقم السوري.
+publish_to: 'none'
+version: 5.0.0+1
+
+environment:
+  sdk: '>=3.2.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  google_maps_flutter: ^2.9.0
+  geolocator: ^13.0.1
+  connectivity_plus: ^6.0.5
+  intl: '>=0.19.0 <0.21.0'
+  supabase_flutter: ^2.8.0
+  flutter_secure_storage: ^9.2.4
+  image_picker: ^1.1.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+  flutter_launcher_icons: ^0.14.1
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/icon/app_icon.png
+
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: "assets/icon/app_icon.png"
+  remove_alpha_ios: true
