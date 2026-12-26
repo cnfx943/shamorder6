@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
+import '../config/maps_config.dart';
 import '../services/app_state.dart';
 import '../services/error_mapper.dart';
 
@@ -18,7 +20,7 @@ class StaffLocationsMapScreen extends StatefulWidget {
 
 class _StaffLocationsMapScreenState extends State<StaffLocationsMapScreen> {
   static const LatLng _damascusCenter = LatLng(33.5130, 36.2920);
-  GoogleMapController? _mapController;
+  final MapController _mapController = MapController();
   Timer? _pollTimer;
   bool _loading = false;
   String? _error;
@@ -33,7 +35,7 @@ class _StaffLocationsMapScreenState extends State<StaffLocationsMapScreen> {
   @override
   void dispose() {
     _pollTimer?.cancel();
-    _mapController?.dispose();
+    _mapController.dispose();
     super.dispose();
   }
 
@@ -80,13 +82,13 @@ class _StaffLocationsMapScreenState extends State<StaffLocationsMapScreen> {
     return 'منذ ${diff.inDays} يوم';
   }
 
-  double _markerHue(Map<String, dynamic> row) {
+  Color _markerColor(Map<String, dynamic> row) {
     final onDuty = (row['is_on_duty'] as bool?) ?? false;
     final activeOrders = (row['active_orders_count'] as num?)?.toInt() ?? 0;
-    if (activeOrders > 0) return BitmapDescriptor.hueOrange;
-    if (onDuty && row['role'] == 'courier') return BitmapDescriptor.hueGreen;
-    if (onDuty) return BitmapDescriptor.hueAzure;
-    return BitmapDescriptor.hueViolet;
+    if (activeOrders > 0) return const Color(0xFFFF5A1F);
+    if (onDuty && row['role'] == 'courier') return const Color(0xFF10B981);
+    if (onDuty) return Colors.blueAccent;
+    return Colors.deepPurple;
   }
 
   @override
@@ -95,27 +97,42 @@ class _StaffLocationsMapScreenState extends State<StaffLocationsMapScreen> {
       animation: widget.appState,
       builder: (context, _) {
         final staff = widget.appState.serverStaffLocations;
-        final markers = <Marker>{};
+        final markers = <Marker>[];
         for (final row in staff) {
           final lat = (row['lat'] as num?)?.toDouble();
           final lng = (row['lng'] as num?)?.toDouble();
           if (lat == null || lng == null) continue;
-          final id = row['id'] as String;
           final name = (row['full_name'] as String?) ?? 'موظف';
           final roleText = _roleAr(row['role'] as String?);
           final activeOrders =
               (row['active_orders_count'] as num?)?.toInt() ?? 0;
           final ago = _timeAgoAr(row['last_location_at'] as String?);
+          final tip = activeOrders > 0
+              ? '$name ($roleText) • يوصّل $activeOrders طلب • $ago'
+              : '$name ($roleText) • $ago';
           markers.add(
             Marker(
-              markerId: MarkerId(id),
-              position: LatLng(lat, lng),
-              icon: BitmapDescriptor.defaultMarkerWithHue(_markerHue(row)),
-              infoWindow: InfoWindow(
-                title: '$name ($roleText)',
-                snippet: activeOrders > 0
-                    ? 'يوصّل $activeOrders طلب • $ago'
-                    : ago,
+              point: LatLng(lat, lng),
+              width: 44,
+              height: 44,
+              alignment: Alignment.topCenter,
+              child: GestureDetector(
+                onTap: () {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(tip),
+                      duration: const Duration(seconds: 2),
+                    ),
+                  );
+                },
+                child: Tooltip(
+                  message: tip,
+                  child: Icon(
+                    Icons.location_pin,
+                    color: _markerColor(row),
+                    size: 42,
+                  ),
+                ),
               ),
             ),
           );
@@ -157,14 +174,22 @@ class _StaffLocationsMapScreenState extends State<StaffLocationsMapScreen> {
                 ),
               SizedBox(
                 height: 300,
-                child: GoogleMap(
-                  initialCameraPosition: const CameraPosition(
-                    target: _damascusCenter,
-                    zoom: 12.2,
+                child: FlutterMap(
+                  mapController: _mapController,
+                  options: const MapOptions(
+                    initialCenter: _damascusCenter,
+                    initialZoom: 12.2,
+                    minZoom: MapsConfig.minZoom,
+                    maxZoom: MapsConfig.maxZoom,
                   ),
-                  markers: markers,
-                  zoomControlsEnabled: true,
-                  onMapCreated: (c) => _mapController = c,
+                  children: [
+                    TileLayer(
+                      urlTemplate: MapsConfig.osmStreetUrl,
+                      userAgentPackageName: MapsConfig.userAgentPackageName,
+                      maxZoom: MapsConfig.maxZoom,
+                    ),
+                    MarkerLayer(markers: markers),
+                  ],
                 ),
               ),
               Expanded(
@@ -191,8 +216,8 @@ class _StaffLocationsMapScreenState extends State<StaffLocationsMapScreen> {
                               leading: CircleAvatar(
                                 backgroundColor: onDuty
                                     ? const Color(0xFF10B981)
-                                        .withOpacity(0.14)
-                                    : Colors.blueGrey.withOpacity(0.14),
+                                        .withValues(alpha: 0.14)
+                                    : Colors.blueGrey.withValues(alpha: 0.14),
                                 child: Icon(
                                   row['role'] == 'courier'
                                       ? Icons.delivery_dining_rounded
@@ -220,11 +245,9 @@ class _StaffLocationsMapScreenState extends State<StaffLocationsMapScreen> {
                                     )
                                   : null,
                               onTap: hasLoc
-                                  ? () => _mapController?.animateCamera(
-                                        CameraUpdate.newLatLngZoom(
-                                          LatLng(lat, lng),
-                                          15.0,
-                                        ),
+                                  ? () => _mapController.move(
+                                        LatLng(lat, lng),
+                                        15.0,
                                       )
                                   : null,
                             ),

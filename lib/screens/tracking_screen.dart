@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
 import '../config/app_config.dart';
+import '../config/maps_config.dart';
 import '../models/models.dart';
 import '../services/app_state.dart';
 import '../services/error_mapper.dart';
@@ -10,13 +12,13 @@ import '../services/error_mapper.dart';
 class TrackingScreen extends StatefulWidget {
   final AppState appState;
   final String orderId;
-  final MapType mapType;
+  final AppMapType mapType;
 
   const TrackingScreen({
     super.key,
     required this.appState,
     required this.orderId,
-    this.mapType = MapType.satellite,
+    this.mapType = AppMapType.normal,
   });
 
   @override
@@ -89,7 +91,8 @@ class _TrackingScreenState extends State<TrackingScreen> {
                 child: Column(
                   children: [
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 4),
                       margin: const EdgeInsets.only(bottom: 8),
                       decoration: BoxDecoration(
                         color: Colors.amber.shade900.withValues(alpha: 0.35),
@@ -116,7 +119,9 @@ class _TrackingScreenState extends State<TrackingScreen> {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      o.status.isTerminal ? '00:00' : _formatClock(_displaySeconds),
+                      o.status.isTerminal
+                          ? '00:00'
+                          : _formatClock(_displaySeconds),
                       style: const TextStyle(
                         color: Color(0xFFFF5A1F),
                         fontSize: 38,
@@ -125,7 +130,8 @@ class _TrackingScreenState extends State<TrackingScreen> {
                     ),
                     Text(
                       'المسافة: ${o.distanceKm} كم • الإجمالي: ${o.total} ل.س',
-                      style: const TextStyle(color: Colors.white70, fontSize: 12),
+                      style:
+                          const TextStyle(color: Colors.white70, fontSize: 12),
                     ),
                     if (o.claimedByName != null)
                       Padding(
@@ -139,48 +145,76 @@ class _TrackingScreenState extends State<TrackingScreen> {
                           ),
                         ),
                       ),
-                    if (o.rejectionReason != null && o.rejectionReason!.isNotEmpty)
+                    if (o.rejectionReason != null &&
+                        o.rejectionReason!.isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.only(top: 6),
                         child: Text(
                           'السبب: ${o.rejectionReason}',
-                          style: const TextStyle(color: Colors.redAccent, fontSize: 12),
+                          style: const TextStyle(
+                              color: Colors.redAccent, fontSize: 12),
                         ),
                       ),
                   ],
                 ),
               ),
               Expanded(
-                child: GoogleMap(
-                  mapType: widget.mapType,
-                  initialCameraPosition: CameraPosition(target: midpoint, zoom: 12.2),
-                  polylines: {
-                    Polyline(
-                      polylineId: const PolylineId('route_ref'),
-                      points: [o.restaurant.location, o.customerLocation],
-                      color: Colors.blueGrey,
-                      width: 3,
+                child: FlutterMap(
+                  options: MapOptions(
+                    initialCenter: midpoint,
+                    initialZoom: 12.2,
+                    minZoom: MapsConfig.minZoom,
+                    maxZoom: MapsConfig.maxZoomFor(widget.mapType),
+                  ),
+                  children: [
+                    TileLayer(
+                      urlTemplate: MapsConfig.tileUrlFor(widget.mapType),
+                      userAgentPackageName: MapsConfig.userAgentPackageName,
+                      maxZoom: MapsConfig.maxZoomFor(widget.mapType),
                     ),
-                  },
-                  // لا يُعرض مؤشر مندوب محسوب لأن التتبع الحي عبر GPS غير منفّذ بعد
-                  markers: {
-                    Marker(
-                      markerId: const MarkerId('rest'),
-                      position: o.restaurant.location,
-                      infoWindow: InfoWindow(title: o.restaurant.name),
-                      icon: BitmapDescriptor.defaultMarkerWithHue(
-                        BitmapDescriptor.hueOrange,
-                      ),
+                    PolylineLayer(
+                      polylines: [
+                        Polyline(
+                          points: [o.restaurant.location, o.customerLocation],
+                          color: Colors.blueGrey,
+                          strokeWidth: 3,
+                        ),
+                      ],
                     ),
-                    Marker(
-                      markerId: const MarkerId('cust'),
-                      position: o.customerLocation,
-                      infoWindow: const InfoWindow(title: 'موقع التوصيل'),
-                      icon: BitmapDescriptor.defaultMarkerWithHue(
-                        BitmapDescriptor.hueAzure,
-                      ),
+                    // لا يُعرض مؤشر مندوب محسوب لأن التتبع الحي عبر GPS غير منفّذ بعد
+                    MarkerLayer(
+                      markers: [
+                        Marker(
+                          point: o.restaurant.location,
+                          width: 44,
+                          height: 44,
+                          alignment: Alignment.topCenter,
+                          child: Tooltip(
+                            message: o.restaurant.name,
+                            child: const Icon(
+                              Icons.location_pin,
+                              color: Color(0xFFFF5A1F),
+                              size: 42,
+                            ),
+                          ),
+                        ),
+                        Marker(
+                          point: o.customerLocation,
+                          width: 44,
+                          height: 44,
+                          alignment: Alignment.topCenter,
+                          child: const Tooltip(
+                            message: 'موقع التوصيل',
+                            child: Icon(
+                              Icons.location_pin,
+                              color: Colors.blueAccent,
+                              size: 42,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                  },
+                  ],
                 ),
               ),
               Padding(
@@ -189,7 +223,8 @@ class _TrackingScreenState extends State<TrackingScreen> {
                     ? SizedBox(
                         width: double.infinity,
                         child: OutlinedButton.icon(
-                          icon: const Icon(Icons.cancel_outlined, color: Colors.red),
+                          icon: const Icon(Icons.cancel_outlined,
+                              color: Colors.red),
                           label: Text(
                             _isCancelling
                                 ? 'جارٍ إلغاء الطلب...'
@@ -207,25 +242,32 @@ class _TrackingScreenState extends State<TrackingScreen> {
                                         reason: 'إلغاء من الزبون',
                                       );
                                       if (!mounted) return;
-                                      ScaffoldMessenger.of(context).showSnackBar(
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
                                         const SnackBar(
-                                          content: Text('تم إلغاء الطلب على الخادم.'),
+                                          content: Text(
+                                              'تم إلغاء الطلب على الخادم.'),
                                         ),
                                       );
                                     } catch (e) {
                                       if (!mounted) return;
-                                      ScaffoldMessenger.of(context).showSnackBar(
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
                                         SnackBar(
-                                          content: Text(ErrorMapper.toArabicMessage(e)),
+                                          content: Text(
+                                              ErrorMapper.toArabicMessage(e)),
                                           backgroundColor: Colors.red,
                                         ),
                                       );
                                     } finally {
-                                      if (mounted) setState(() => _isCancelling = false);
+                                      if (mounted) {
+                                        setState(() => _isCancelling = false);
+                                      }
                                     }
                                     return;
                                   }
-                                  if (kReleaseMode || !AppConfig.enableLocalDemo) {
+                                  if (kReleaseMode ||
+                                      !AppConfig.enableLocalDemo) {
                                     ScaffoldMessenger.of(context).showSnackBar(
                                       const SnackBar(
                                         content: Text(
@@ -244,7 +286,8 @@ class _TrackingScreenState extends State<TrackingScreen> {
                         o.status.isTerminal
                             ? 'انتهت حالة هذا الطلب'
                             : 'تُحدّث حالة الطلب من الخادم عند تغييرها من المتجر أو المندوب.',
-                        style: const TextStyle(color: Colors.black54, fontSize: 12.5),
+                        style: const TextStyle(
+                            color: Colors.black54, fontSize: 12.5),
                       ),
               ),
             ],

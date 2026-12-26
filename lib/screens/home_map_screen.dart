@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:latlong2/latlong.dart';
 import 'login_screen.dart';
 import '../config/maps_config.dart';
 import '../data/damascus_data.dart';
@@ -28,12 +29,12 @@ class HomeMapScreen extends StatefulWidget {
 }
 
 class _HomeMapScreenState extends State<HomeMapScreen> {
-  GoogleMapController? _mapController;
+  final MapController _mapController = MapController();
   LatLng _customerLocation = const LatLng(33.5130, 36.2920);
   String _customerLabel = 'مركز دمشق';
   String _categoryFilter = 'الكل';
   Restaurant? _selectedRestaurant;
-  MapType _mapType = MapType.satellite;
+  AppMapType _mapType = AppMapType.normal;
   bool _gpsReady = false;
   bool _gpsLoading = false;
   String? _activeOrderId;
@@ -58,7 +59,7 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
 
   @override
   void dispose() {
-    _mapController?.dispose();
+    _mapController.dispose();
     super.dispose();
   }
 
@@ -92,7 +93,7 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
       if (perm == LocationPermission.denied ||
           perm == LocationPermission.deniedForever) {
         if (!silentIfDenied) {
-          _showMsg('لم يتم منح إذن الموقع. يمكنك النقر أو السحب على الخريطة.',
+          _showMsg('لم يتم منح إذن الموقع. يمكنك النقر على الخريطة لتحديد موقعك.',
               isError: true);
         }
         return;
@@ -110,7 +111,7 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
         _customerLocation = pt;
         _customerLabel = 'موقعي الحالي (GPS)';
       });
-      _mapController?.animateCamera(CameraUpdate.newLatLngZoom(pt, 14.2));
+      _mapController.move(pt, 14.2);
     } catch (_) {
       if (!silentIfDenied) {
         _showMsg('تعذّر تحديد موقعك حالياً. حاول مرة أخرى أو اختر من الخريطة.',
@@ -119,6 +120,13 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
     } finally {
       if (mounted) setState(() => _gpsLoading = false);
     }
+  }
+
+  void _zoomBy(double delta) {
+    final cam = _mapController.camera;
+    final next = (cam.zoom + delta)
+        .clamp(MapsConfig.minZoom, MapsConfig.maxZoomFor(_mapType));
+    _mapController.move(cam.center, next);
   }
 
   Future<void> _handleAddToCart(Restaurant rest, MenuItem item) async {
@@ -147,14 +155,20 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
       widget.appState.addToCartRemote(rest, item).catchError((Object e) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(ErrorMapper.toArabicMessage(e)), backgroundColor: Colors.red),
+          SnackBar(
+            content: Text(ErrorMapper.toArabicMessage(e)),
+            backgroundColor: Colors.red,
+          ),
         );
       });
     } else {
       widget.appState.addToCartRemote(rest, item).catchError((Object e) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(ErrorMapper.toArabicMessage(e)), backgroundColor: Colors.red),
+          SnackBar(
+            content: Text(ErrorMapper.toArabicMessage(e)),
+            backgroundColor: Colors.red,
+          ),
         );
       });
     }
@@ -311,83 +325,106 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
                           _customerLocation = z.center;
                           _customerLabel = z.name;
                         });
-                        _mapController?.animateCamera(
-                            CameraUpdate.newLatLngZoom(z.center, 12.6));
+                        _mapController.move(z.center, 12.6);
                       },
                     );
                   },
                 ),
               ),
-              // Google Map
+              // OpenStreetMap (Free — No API key required)
               SizedBox(
                 height: 260,
                 child: Stack(
                   children: [
-                    GoogleMap(
-                      initialCameraPosition: CameraPosition(
-                        target: _customerLocation,
-                        zoom: MapsConfig.defaultZoom,
+                    FlutterMap(
+                      mapController: _mapController,
+                      options: MapOptions(
+                        initialCenter: _customerLocation,
+                        initialZoom: MapsConfig.defaultZoom,
+                        minZoom: MapsConfig.minZoom,
+                        maxZoom: MapsConfig.maxZoomFor(_mapType),
+                        onTap: (_, p) => setState(() {
+                          _customerLocation = p;
+                          _customerLabel = 'موقع مخصص على الخريطة';
+                        }),
                       ),
-                      mapType: _mapType,
-                      myLocationEnabled: _gpsReady,
-                      myLocationButtonEnabled: false,
-                      zoomControlsEnabled: true,
-                      onMapCreated: (c) => _mapController = c,
-                      onTap: (p) => setState(() {
-                        _customerLocation = p;
-                        _customerLabel = 'موقع مخصص على الخريطة';
-                      }),
-                      circles: damascusZones
-                          .map((z) => Circle(
-                                circleId: CircleId(z.id),
-                                center: z.center,
-                                radius: z.radiusMeters,
-                                fillColor: z.color.withValues(alpha: 0.08),
-                                strokeColor: z.color.withValues(alpha: 0.6),
-                                strokeWidth: 2,
-                              ))
-                          .toSet(),
-                      polylines: selected == null
-                          ? {}
-                          : {
+                      children: [
+                        TileLayer(
+                          urlTemplate: MapsConfig.tileUrlFor(_mapType),
+                          userAgentPackageName: MapsConfig.userAgentPackageName,
+                          maxZoom: MapsConfig.maxZoomFor(_mapType),
+                        ),
+                        CircleLayer(
+                          circles: damascusZones
+                              .map(
+                                (z) => CircleMarker(
+                                  point: z.center,
+                                  radius: z.radiusMeters,
+                                  useRadiusInMeter: true,
+                                  color: z.color.withValues(alpha: 0.08),
+                                  borderColor: z.color.withValues(alpha: 0.6),
+                                  borderStrokeWidth: 2,
+                                ),
+                              )
+                              .toList(),
+                        ),
+                        if (selected != null)
+                          PolylineLayer(
+                            polylines: [
                               Polyline(
-                                polylineId: const PolylineId('route'),
                                 points: [selected.location, _customerLocation],
                                 color: const Color(0xFFFF5A1F),
-                                width: 4,
+                                strokeWidth: 4,
                               ),
-                            },
-                      markers: {
-                        ...widget.appState.restaurants.map(
-                          (r) => Marker(
-                            markerId: MarkerId(r.id),
-                            position: r.location,
-                            icon: BitmapDescriptor.defaultMarkerWithHue(
-                              r.type == 'سوبر ماركت'
-                                  ? BitmapDescriptor.hueViolet
-                                  : BitmapDescriptor.hueOrange,
-                            ),
-                            infoWindow: InfoWindow(
-                              title: r.name,
-                              snippet:
-                                  '${r.type} • ${zoneNameById(r.zoneId)} • ${r.prepMinutes} د',
-                            ),
-                            onTap: () =>
-                                setState(() => _selectedRestaurant = r),
+                            ],
                           ),
+                        MarkerLayer(
+                          markers: [
+                            ...widget.appState.restaurants.map((r) {
+                              final isSelected = selected?.id == r.id;
+                              final isMarket = r.type == 'سوبر ماركت';
+                              final color = isMarket
+                                  ? Colors.deepPurple
+                                  : const Color(0xFFFF5A1F);
+                              return Marker(
+                                point: r.location,
+                                width: isSelected ? 46 : 38,
+                                height: isSelected ? 46 : 38,
+                                alignment: Alignment.topCenter,
+                                child: GestureDetector(
+                                  onTap: () {
+                                    setState(() => _selectedRestaurant = r);
+                                    _showMsg(
+                                      '${r.name} • ${r.type} • ${zoneNameById(r.zoneId)} • ${r.prepMinutes} د',
+                                    );
+                                  },
+                                  child: Tooltip(
+                                    message: r.name,
+                                    child: Icon(
+                                      Icons.location_pin,
+                                      color: color,
+                                      size: isSelected ? 44 : 36,
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }),
+                            Marker(
+                              point: _customerLocation,
+                              width: 44,
+                              height: 44,
+                              alignment: Alignment.topCenter,
+                              child: Icon(
+                                Icons.location_pin,
+                                color: _gpsReady
+                                    ? Colors.blueAccent
+                                    : const Color(0xFF0284C7),
+                                size: 42,
+                              ),
+                            ),
+                          ],
                         ),
-                        Marker(
-                          markerId: const MarkerId('customer'),
-                          position: _customerLocation,
-                          draggable: true,
-                          icon: BitmapDescriptor.defaultMarkerWithHue(
-                              BitmapDescriptor.hueAzure),
-                          onDragEnd: (p) => setState(() {
-                            _customerLocation = p;
-                            _customerLabel = 'موقع مخصص على الخريطة';
-                          }),
-                        ),
-                      },
+                      ],
                     ),
                     Positioned(
                       top: 8,
@@ -398,31 +435,77 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              _mapBtn(MapType.satellite, 'قمر صناعي'),
-                              _mapBtn(MapType.normal, 'خريطة'),
-                              _mapBtn(MapType.terrain, 'تضاريس'),
+                              _mapBtn(AppMapType.satellite, 'قمر صناعي'),
+                              _mapBtn(AppMapType.normal, 'خريطة'),
+                              _mapBtn(AppMapType.terrain, 'تضاريس'),
                             ],
                           ),
                         ),
                       ),
                     ),
                     Positioned(
+                      top: 8,
+                      right: 8,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.85),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          MapsConfig.attributionFor(_mapType),
+                          style: const TextStyle(
+                              fontSize: 9.5, color: Colors.black87),
+                        ),
+                      ),
+                    ),
+                    Positioned(
                       bottom: 10,
                       left: 10,
-                      child: FloatingActionButton.small(
-                        heroTag: 'gps_btn',
-                        backgroundColor: Colors.white,
-                        onPressed: () =>
-                            _locateCurrentGps(silentIfDenied: false),
-                        child: _gpsLoading
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child:
-                                    CircularProgressIndicator(strokeWidth: 2),
-                              )
-                            : const Icon(Icons.my_location,
-                                color: Colors.blueAccent),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SizedBox(
+                            width: 34,
+                            height: 34,
+                            child: FloatingActionButton.small(
+                              heroTag: 'zoom_in_btn',
+                              backgroundColor: Colors.white,
+                              onPressed: () => _zoomBy(1.0),
+                              child: const Icon(Icons.add,
+                                  color: Colors.black87, size: 18),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          SizedBox(
+                            width: 34,
+                            height: 34,
+                            child: FloatingActionButton.small(
+                              heroTag: 'zoom_out_btn',
+                              backgroundColor: Colors.white,
+                              onPressed: () => _zoomBy(-1.0),
+                              child: const Icon(Icons.remove,
+                                  color: Colors.black87, size: 18),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          FloatingActionButton.small(
+                            heroTag: 'gps_btn',
+                            backgroundColor: Colors.white,
+                            onPressed: () =>
+                                _locateCurrentGps(silentIfDenied: false),
+                            child: _gpsLoading
+                                ? const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                        strokeWidth: 2),
+                                  )
+                                : const Icon(Icons.my_location,
+                                    color: Colors.blueAccent),
+                          ),
+                        ],
                       ),
                     ),
                     if (metrics != null)
@@ -635,7 +718,7 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
     );
   }
 
-  Widget _mapBtn(MapType type, String label) {
+  Widget _mapBtn(AppMapType type, String label) {
     final active = _mapType == type;
     return InkWell(
       onTap: () => setState(() => _mapType = type),
