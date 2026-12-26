@@ -21,12 +21,10 @@ jobs:
     env:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
-      GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
       KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
       KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-      # push events have no inputs -> non-blocking; manual run can set strict=true
       STRICT: ${{ github.event.inputs.strict || 'false' }}
 
     steps:
@@ -36,12 +34,12 @@ jobs:
       - name: Check required secrets
         run: |
           missing=0
-       for v in SUPABASE_URL SUPABASE_ANON_KEY; do
+          for v in SUPABASE_URL SUPABASE_ANON_KEY; do
             if [ -z "${!v}" ]; then echo "::error::Missing GitHub secret: $v"; missing=1; fi
           done
           if [ "$missing" = "1" ]; then exit 1; fi
           if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::warning::No signing key (ANDROID_KEYSTORE_*). The APK will be signed with a debug key and the AAB cannot be uploaded to Google Play. Run the 'Create Android signing key' workflow once."
+            echo "::warning::No signing key (ANDROID_KEYSTORE_*). The APK will be signed with a debug key and the AAB cannot be uploaded to Google Play."
           fi
 
       - name: Secret scan (no hardcoded secrets / demo credentials in lib/)
@@ -67,7 +65,7 @@ jobs:
             flutter create --org com.shamorder --project-name shamorder --platforms=android .
           fi
 
-      - name: Patch Android project (manifest, Maps key, minSdk, signing)
+      - name: Patch Android project (manifest, minSdk, signing)
         run: python3 tool/patch_android.py .
 
       - name: Configure release signing
@@ -100,8 +98,7 @@ jobs:
             --dart-define=ENABLE_LOCAL_DEMO=false \
             --dart-define=ENABLE_STAFF_PORTAL=false \
             --dart-define=SUPABASE_URL="$SUPABASE_URL" \
-            --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY" \
-            --dart-define=GOOGLE_MAPS_API_KEY="$GOOGLE_MAPS_API_KEY"
+            --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
 
       - name: Build AAB
         run: |
@@ -109,8 +106,7 @@ jobs:
             --dart-define=ENABLE_LOCAL_DEMO=false \
             --dart-define=ENABLE_STAFF_PORTAL=false \
             --dart-define=SUPABASE_URL="$SUPABASE_URL" \
-            --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY" \
-            --dart-define=GOOGLE_MAPS_API_KEY="$GOOGLE_MAPS_API_KEY"
+            --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
 
       - name: Rename outputs
         run: |
