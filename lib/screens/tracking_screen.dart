@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../config/app_config.dart';
 import '../config/maps_config.dart';
 import '../models/models.dart';
@@ -26,9 +27,14 @@ class TrackingScreen extends StatefulWidget {
 }
 
 class _TrackingScreenState extends State<TrackingScreen> {
+  final MapController _mapController = MapController();
   Timer? _timer;
+  Timer? _locationTimer;
   int _displaySeconds = 0;
   bool _isCancelling = false;
+  LatLng? _courierLocation;
+  String? _courierName;
+  DateTime? _courierUpdatedAt;
 
   @override
   void initState() {
@@ -44,11 +50,57 @@ class _TrackingScreenState extends State<TrackingScreen> {
         setState(() => _displaySeconds -= 1);
       }
     });
+    _pollCourierLocation();
+    _locationTimer = Timer.periodic(
+      const Duration(seconds: 10),
+      (_) => _pollCourierLocation(),
+    );
+  }
+
+  Future<void> _pollCourierLocation() async {
+    if (!AppConfig.isBackendConfigured) return;
+    final current = widget.appState.findOrder(widget.orderId);
+    if (current != null && current.status.isTerminal) return;
+    try {
+      final res = await Supabase.instance.client.rpc(
+        'get_order_courier_location',
+        params: {'p_order_id': widget.orderId},
+      );
+      if (!mounted) return;
+      if (res is List && res.isNotEmpty) {
+        final row = Map<String, dynamic>.from(res.first as Map);
+        final lat = (row['lat'] as num?)?.toDouble();
+        final lng = (row['lng'] as num?)?.toDouble();
+        if (lat != null && lng != null) {
+          final updated = row['last_location_at'] != null
+              ? DateTime.tryParse(row['last_location_at'].toString())?.toLocal()
+              : null;
+          setState(() {
+            _courierLocation = LatLng(lat, lng);
+            _courierName = row['driver_name'] as String?;
+            _courierUpdatedAt = updated;
+          });
+        }
+      }
+    } catch (_) {
+      // نتجاهل أخطاء التحديث الدوري بهدوء حتى لا تنقطع تجربة المستخدم
+    }
+  }
+
+  String _timeAgoAr(DateTime? dt) {
+    if (dt == null) return 'الآن';
+    final diff = DateTime.now().difference(dt);
+    if (diff.inSeconds < 10) return 'الآن';
+    if (diff.inSeconds < 60) return 'منذ ${diff.inSeconds} ث';
+    if (diff.inMinutes < 60) return 'منذ ${diff.inMinutes} د';
+    return 'منذ ${diff.inHours} س';
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    _locationTimer?.cancel();
+    _mapController.dispose();
     super.dispose();
   }
 
@@ -71,13 +123,25 @@ class _TrackingScreenState extends State<TrackingScreen> {
           );
         }
 
-        final midpoint = LatLng(
-          (o.restaurant.location.latitude + o.customerLocation.latitude) / 2,
-          (o.restaurant.location.longitude + o.customerLocation.longitude) / 2,
-        );
+        final midpoint = _courierLocation ??
+            LatLng(
+              (o.restaurant.location.latitude + o.customerLocation.latitude) / 2,
+              (o.restaurant.location.longitude + o.customerLocation.longitude) /
+                  2,
+            );
+        final hasLiveCourier = _courierLocation != null;
 
         return Scaffold(
-          appBar: AppBar(title: Text('حالة الطلب ${o.id}')),
+          appBar: AppBar(
+            title: Text('حالة الطلب ${o.id}'),
+            actions: [
+              IconButton(
+                tooltip: 'تحديث موقع المندوب',
+                icon: const Icon(Icons.refresh_rounded),
+                onPressed: _pollCourierLocation,
+              ),
+            ],
+          ),
           body: Column(
             children: [
               Container(
@@ -95,15 +159,26 @@ class _TrackingScreenState extends State<TrackingScreen> {
                           horizontal: 10, vertical: 4),
                       margin: const EdgeInsets.only(bottom: 8),
                       decoration: BoxDecoration(
-                        color: Colors.amber.shade900.withValues(alpha: 0.35),
+                        color: (hasLiveCourier
+                                ? Colors.green.shade900
+                                : Colors.amber.shade900)
+                            .withValues(alpha: 0.35),
                         borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: Colors.amberAccent),
+                        border: Border.all(
+                          color: hasLiveCourier
+                              ? Colors.greenAccent
+                              : Colors.amberAccent,
+                        ),
                       ),
-                      child: const Text(
-                        'التتبع الحي لموقع المندوب عبر GPS غير منفّذ بعد — تُعرض حالة الطلب الفعلية من الخادم فقط',
+                      child: Text(
+                        hasLiveCourier
+                            ? 'تتبع حي عبر GPS • آخر تحديث: ${_timeAgoAr(_courierUpdatedAt)}'
+                            : 'بانتظار مشاركة المندوب لموقعه عبر GPS أثناء التوصيل',
                         textAlign: TextAlign.center,
                         style: TextStyle(
-                          color: Colors.amberAccent,
+                          color: hasLiveCourier
+                              ? Colors.greenAccent
+                              : Colors.amberAccent,
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
                         ),
@@ -133,11 +208,11 @@ class _TrackingScreenState extends State<TrackingScreen> {
                       style:
                           const TextStyle(color: Colors.white70, fontSize: 12),
                     ),
-                    if (o.claimedByName != null)
+                    if (_courierName != null || o.claimedByName != null)
                       Padding(
                         padding: const EdgeInsets.only(top: 6),
                         child: Text(
-                          'المندوب: ${o.claimedByName}',
+                          'المندوب: ${_courierName ?? o.claimedByName}',
                           style: const TextStyle(
                             color: Colors.greenAccent,
                             fontWeight: FontWeight.w700,
@@ -159,61 +234,125 @@ class _TrackingScreenState extends State<TrackingScreen> {
                 ),
               ),
               Expanded(
-                child: FlutterMap(
-                  options: MapOptions(
-                    initialCenter: midpoint,
-                    initialZoom: 12.2,
-                    minZoom: MapsConfig.minZoom,
-                    maxZoom: MapsConfig.maxZoomFor(widget.mapType),
-                  ),
+                child: Stack(
                   children: [
-                    TileLayer(
-                      urlTemplate: MapsConfig.tileUrlFor(widget.mapType),
-                      userAgentPackageName: MapsConfig.userAgentPackageName,
-                      maxZoom: MapsConfig.maxZoomFor(widget.mapType),
-                    ),
-                    PolylineLayer(
-                      polylines: [
-                        Polyline(
-                          points: [o.restaurant.location, o.customerLocation],
-                          color: Colors.blueGrey,
-                          strokeWidth: 3,
+                    FlutterMap(
+                      mapController: _mapController,
+                      options: MapOptions(
+                        initialCenter: midpoint,
+                        initialZoom: 12.6,
+                        minZoom: MapsConfig.minZoom,
+                        maxZoom: MapsConfig.maxZoomFor(widget.mapType),
+                      ),
+                      children: [
+                        TileLayer(
+                          urlTemplate: MapsConfig.tileUrlFor(widget.mapType),
+                          userAgentPackageName: MapsConfig.userAgentPackageName,
+                          maxZoom: MapsConfig.maxZoomFor(widget.mapType),
+                        ),
+                        PolylineLayer(
+                          polylines: [
+                            Polyline(
+                              points: [
+                                o.restaurant.location,
+                                o.customerLocation
+                              ],
+                              color: Colors.blueGrey.withValues(alpha: 0.7),
+                              strokeWidth: 3,
+                            ),
+                            if (_courierLocation != null)
+                              Polyline(
+                                points: [
+                                  _courierLocation!,
+                                  o.customerLocation
+                                ],
+                                color: const Color(0xFF10B981),
+                                strokeWidth: 4,
+                              ),
+                          ],
+                        ),
+                        MarkerLayer(
+                          markers: [
+                            Marker(
+                              point: o.restaurant.location,
+                              width: 44,
+                              height: 44,
+                              alignment: Alignment.topCenter,
+                              child: Tooltip(
+                                message: o.restaurant.name,
+                                child: const Icon(
+                                  Icons.location_pin,
+                                  color: Color(0xFFFF5A1F),
+                                  size: 42,
+                                ),
+                              ),
+                            ),
+                            Marker(
+                              point: o.customerLocation,
+                              width: 44,
+                              height: 44,
+                              alignment: Alignment.topCenter,
+                              child: const Tooltip(
+                                message: 'موقع التوصيل',
+                                child: Icon(
+                                  Icons.location_pin,
+                                  color: Colors.blueAccent,
+                                  size: 42,
+                                ),
+                              ),
+                            ),
+                            if (_courierLocation != null)
+                              Marker(
+                                point: _courierLocation!,
+                                width: 46,
+                                height: 46,
+                                alignment: Alignment.center,
+                                child: Tooltip(
+                                  message:
+                                      'المندوب: ${_courierName ?? o.claimedByName ?? ""}',
+                                  child: Container(
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF10B981),
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: Colors.white,
+                                        width: 3,
+                                      ),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: Colors.black
+                                              .withValues(alpha: 0.25),
+                                          blurRadius: 8,
+                                        ),
+                                      ],
+                                    ),
+                                    child: const Icon(
+                                      Icons.delivery_dining_rounded,
+                                      color: Colors.white,
+                                      size: 24,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                       ],
                     ),
-                    // لا يُعرض مؤشر مندوب محسوب لأن التتبع الحي عبر GPS غير منفّذ بعد
-                    MarkerLayer(
-                      markers: [
-                        Marker(
-                          point: o.restaurant.location,
-                          width: 44,
-                          height: 44,
-                          alignment: Alignment.topCenter,
-                          child: Tooltip(
-                            message: o.restaurant.name,
-                            child: const Icon(
-                              Icons.location_pin,
-                              color: Color(0xFFFF5A1F),
-                              size: 42,
-                            ),
+                    if (_courierLocation != null)
+                      Positioned(
+                        bottom: 12,
+                        left: 12,
+                        child: FloatingActionButton.small(
+                          heroTag: 'center_courier_btn',
+                          backgroundColor: const Color(0xFF10B981),
+                          onPressed: () =>
+                              _mapController.move(_courierLocation!, 15.0),
+                          child: const Icon(
+                            Icons.delivery_dining_rounded,
+                            color: Colors.white,
                           ),
                         ),
-                        Marker(
-                          point: o.customerLocation,
-                          width: 44,
-                          height: 44,
-                          alignment: Alignment.topCenter,
-                          child: const Tooltip(
-                            message: 'موقع التوصيل',
-                            child: Icon(
-                              Icons.location_pin,
-                              color: Colors.blueAccent,
-                              size: 42,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
                   ],
                 ),
               ),
@@ -285,7 +424,7 @@ class _TrackingScreenState extends State<TrackingScreen> {
                     : Text(
                         o.status.isTerminal
                             ? 'انتهت حالة هذا الطلب'
-                            : 'تُحدّث حالة الطلب من الخادم عند تغييرها من المتجر أو المندوب.',
+                            : 'يتحدث موقع المندوب تلقائياً كل 10 ثوانٍ عند تفعيل مشاركة الموقع.',
                         style: const TextStyle(
                             color: Colors.black54, fontSize: 12.5),
                       ),

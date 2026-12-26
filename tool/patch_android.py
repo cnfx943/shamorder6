@@ -13,7 +13,7 @@ import re
 import sys
 
 APP_ID = "com.shamorder.app"
-LABEL = "شام أوردر"
+LABEL = "shamorder"
 ROOT = sys.argv[1] if len(sys.argv) > 1 else "."
 
 

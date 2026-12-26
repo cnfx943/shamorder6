@@ -35,4 +35,11 @@ class PhoneUtils {
     final suffix = phone.substring(phone.length - 2);
     return '$prefix••••$suffix';
   }
+
+  /// توليد بريد داخلي ثابت من الرقم السوري للدخول بدون إيميل مرئي للمستخدم
+  static String syntheticEmailForPhone(String raw) {
+    final normalized = normalizeSyrianPhone(raw);
+    final digits = digitsOnly(normalized);
+    return '$digits@phone.shamorder.app';
+  }
 }

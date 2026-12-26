@@ -210,7 +210,7 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
             title: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('شام أوردر',
+                const Text('shamorder',
                     style:
                         TextStyle(fontWeight: FontWeight.w900, fontSize: 18)),
                 Text(
@@ -617,14 +617,31 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
                                 backgroundColor: r.type == 'سوبر ماركت'
                                     ? const Color(0xFFEDE9FE)
                                     : const Color(0xFFFFF1EB),
-                                child: Icon(
-                                  r.type == 'سوبر ماركت'
-                                      ? Icons.local_grocery_store
-                                      : Icons.restaurant,
-                                  color: r.type == 'سوبر ماركت'
-                                      ? Colors.deepPurple
-                                      : const Color(0xFFFF5A1F),
-                                ),
+                                child: (r.imageUrl != null && r.imageUrl!.isNotEmpty)
+                                    ? ClipOval(
+                                        child: Image.network(
+                                          r.imageUrl!,
+                                          width: 40,
+                                          height: 40,
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (_, __, ___) => Icon(
+                                            r.type == 'سوبر ماركت'
+                                                ? Icons.local_grocery_store
+                                                : Icons.restaurant,
+                                            color: r.type == 'سوبر ماركت'
+                                                ? Colors.deepPurple
+                                                : const Color(0xFFFF5A1F),
+                                          ),
+                                        ),
+                                      )
+                                    : Icon(
+                                        r.type == 'سوبر ماركت'
+                                            ? Icons.local_grocery_store
+                                            : Icons.restaurant,
+                                        color: r.type == 'سوبر ماركت'
+                                            ? Colors.deepPurple
+                                            : const Color(0xFFFF5A1F),
+                                      ),
                               ),
                               title: Row(
                                 children: [
@@ -689,6 +706,21 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
                                   .where((item) => item.isAvailable)
                                   .map(
                                     (item) => ListTile(
+                                      leading: (item.imageUrl != null && item.imageUrl!.isNotEmpty)
+                                          ? ClipRRect(
+                                              borderRadius: BorderRadius.circular(8),
+                                              child: Image.network(
+                                                item.imageUrl!,
+                                                width: 46,
+                                                height: 46,
+                                                fit: BoxFit.cover,
+                                                errorBuilder: (_, __, ___) => const Icon(
+                                                  Icons.fastfood_rounded,
+                                                  color: Color(0xFFFF5A1F),
+                                                ),
+                                              ),
+                                            )
+                                          : null,
                                       title: Text(item.name,
                                           style: const TextStyle(
                                               fontWeight: FontWeight.bold,

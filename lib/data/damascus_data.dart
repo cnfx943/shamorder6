@@ -9,6 +9,7 @@ const List<DeliveryZone> damascusZones = [
   DeliveryZone(id: 'dummar', name: 'ضاحية دمر', center: LatLng(33.53148, 36.2436), radiusMeters: 1500, color: Color(0xFFEA580C)),
   DeliveryZone(id: 'jaramana', name: 'جرمانا', center: LatLng(33.4833, 36.3500), radiusMeters: 1700, color: Color(0xFFEF4444)),
   DeliveryZone(id: 'sahnaya', name: 'صحنايا', center: LatLng(33.42937, 36.2224), radiusMeters: 1800, color: Color(0xFFDB2777)),
+  DeliveryZone(id: 'albarida', name: 'الباردة', center: LatLng(33.4200, 36.2350), radiusMeters: 1600, color: Color(0xFF0EA5E9)),
   DeliveryZone(id: 'qudsaya', name: 'قدسيا', center: LatLng(33.5333, 36.2167), radiusMeters: 1500, color: Color(0xFF8B5CF6)),
   DeliveryZone(id: 'douma', name: 'دوما', center: LatLng(33.57175, 36.4027), radiusMeters: 2000, color: Color(0xFF0EA5E9)),
   DeliveryZone(id: 'altall', name: 'التل', center: LatLng(33.6103, 36.3107), radiusMeters: 1800, color: Color(0xFF10B981)),

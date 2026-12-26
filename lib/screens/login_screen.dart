@@ -103,16 +103,20 @@ class _LoginScreenState extends State<LoginScreen> {
     });
     try {
       final UserProfile profile;
+      final rawPhoneOrEmail = _phoneCtrl.text.trim();
+      final authEmail = rawPhoneOrEmail.contains('@')
+          ? rawPhoneOrEmail
+          : PhoneUtils.syntheticEmailForPhone(rawPhoneOrEmail);
       if (_isSignUpMode) {
         profile = await auth.signUpWithEmailPassword(
-          email: _emailCtrl.text.trim(),
+          email: PhoneUtils.syntheticEmailForPhone(rawPhoneOrEmail),
           password: _passwordCtrl.text,
           fullName: _nameCtrl.text.trim(),
-          phone: _phoneCtrl.text.trim(),
+          phone: rawPhoneOrEmail,
         );
       } else {
         profile = await auth.signInWithPassword(
-          email: _emailCtrl.text.trim(),
+          email: authEmail,
           password: _passwordCtrl.text,
         );
       }
@@ -196,7 +200,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const SizedBox(height: 16),
                     const Text(
-                      'شام أوردر',
+                      'shamorder',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 30,
@@ -334,38 +338,32 @@ class _LoginScreenState extends State<LoginScreen> {
                                             : null,
                                       ),
                                       const SizedBox(height: 12),
-                                      TextFormField(
-                                        controller: _phoneCtrl,
-                                        enabled: !_isLoading,
-                                        keyboardType: TextInputType.phone,
-                                        textDirection: TextDirection.ltr,
-                                        decoration: const InputDecoration(
-                                          labelText: 'رقم الهاتف السوري',
-                                          hintText: '09XXXXXXXX',
-                                          prefixText: '+963 ',
-                                          prefixIcon: Icon(Icons.phone_android_rounded),
-                                        ),
-                                        validator: PhoneUtils.validateSyrianPhone,
-                                      ),
-                                      const SizedBox(height: 12),
                                     ],
                                   )
                                 : const SizedBox.shrink(key: ValueKey('login_fields')),
                           ),
 
                           TextFormField(
-                            controller: _emailCtrl,
+                            controller: _phoneCtrl,
                             enabled: !_isLoading,
-                            keyboardType: TextInputType.emailAddress,
+                            keyboardType: _isSignUpMode
+                                ? TextInputType.phone
+                                : TextInputType.text,
                             textDirection: TextDirection.ltr,
-                            decoration: const InputDecoration(
-                              labelText: 'البريد الإلكتروني',
-                              hintText: 'name@example.com',
-                              prefixIcon: Icon(Icons.email_outlined),
+                            decoration: InputDecoration(
+                              labelText: _isSignUpMode
+                                  ? 'رقم الهاتف السوري'
+                                  : 'رقم الهاتف السوري',
+                              hintText: '09XXXXXXXX',
+                              prefixIcon: const Icon(Icons.phone_android_rounded),
                             ),
-                            validator: (v) => (v == null || !v.contains('@'))
-                                ? 'يرجى إدخال بريد إلكتروني صالح'
-                                : null,
+                            validator: (v) {
+                              final trimmed = (v ?? '').trim();
+                              if (!_isSignUpMode && trimmed.contains('@')) {
+                                return null;
+                              }
+                              return PhoneUtils.validateSyrianPhone(trimmed);
+                            },
                           ),
                           const SizedBox(height: 12),
                           TextFormField(

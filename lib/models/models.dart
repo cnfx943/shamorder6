@@ -135,6 +135,7 @@ class MenuItem {
   final String description;
   final int priceSyp;
   final bool isAvailable;
+  final String? imageUrl;
 
   const MenuItem({
     required this.id,
@@ -142,6 +143,7 @@ class MenuItem {
     required this.description,
     required this.priceSyp,
     this.isAvailable = true,
+    this.imageUrl,
   });
 
   MenuItem copyWith({
@@ -149,6 +151,7 @@ class MenuItem {
     String? description,
     int? priceSyp,
     bool? isAvailable,
+    String? imageUrl,
   }) =>
       MenuItem(
         id: id,
@@ -156,6 +159,7 @@ class MenuItem {
         description: description ?? this.description,
         priceSyp: priceSyp ?? this.priceSyp,
         isAvailable: isAvailable ?? this.isAvailable,
+        imageUrl: imageUrl ?? this.imageUrl,
       );
 
   factory MenuItem.fromJson(Map<String, dynamic> json) => MenuItem(
@@ -164,6 +168,7 @@ class MenuItem {
         description: (json['description'] as String?) ?? '',
         priceSyp: (json['price_syp'] as num).round(),
         isAvailable: (json['is_available'] as bool?) ?? true,
+        imageUrl: json['image_url'] as String?,
       );
 
   Map<String, dynamic> toJson() => {
@@ -172,6 +177,7 @@ class MenuItem {
         'description': description,
         'price_syp': priceSyp,
         'is_available': isAvailable,
+        'image_url': imageUrl,
       };
 }
 
@@ -188,6 +194,7 @@ class Restaurant {
   final bool isOpen;
   final double commissionRate;
   int payableBalanceSyp;
+  final String? imageUrl;
   final List<MenuItem> menu;
 
   Restaurant({
@@ -203,6 +210,7 @@ class Restaurant {
     this.isOpen = true,
     this.commissionRate = 0.10,
     this.payableBalanceSyp = 0,
+    this.imageUrl,
     required List<MenuItem> menu,
   }) : menu = List.of(menu);
 
@@ -225,6 +233,7 @@ class Restaurant {
         commissionRate: (json['commission_rate'] as num?)?.toDouble() ?? 0.10,
         payableBalanceSyp:
             (json['payable_balance_syp'] as num?)?.round() ?? 0,
+        imageUrl: json['image_url'] as String?,
         menu: ((json['menu_items'] as List?) ?? const [])
             .map((e) => MenuItem.fromJson(e as Map<String, dynamic>))
             .toList(),
@@ -244,6 +253,7 @@ class Restaurant {
         'is_open': isOpen,
         'commission_rate': commissionRate,
         'payable_balance_syp': payableBalanceSyp,
+        'image_url': imageUrl,
         'menu_items': menu.map((e) => e.toJson()).toList(),
       };
 }

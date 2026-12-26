@@ -47,7 +47,7 @@ class ShamOrderApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'شام أوردر',
+      title: 'shamorder',
       debugShowCheckedModeBanner: false,
       locale: const Locale('ar', 'SY'),
       supportedLocales: const [Locale('ar', 'SY'), Locale('ar')],

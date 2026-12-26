@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import '../config/app_config.dart';
@@ -10,6 +11,7 @@ import '../services/auth_service.dart';
 import '../data/damascus_data.dart';
 import '../services/error_mapper.dart';
 import '../services/phone_utils.dart';
+import '../services/support_contact_service.dart';
 import 'employee_id_upload_screen.dart';
 import 'login_screen.dart';
 import 'staff_locations_map_screen.dart';
@@ -1548,6 +1550,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ],
 
+                  const SizedBox(height: 10),
+                  _SupportContactCard(isAdmin: role == UserRole.admin),
                   const SizedBox(height: 14),
 
                   // Customer view
@@ -1636,7 +1640,53 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 Text('الحالة: ${ord.status.labelAr}'),
                                 if (ord.customerNote.isNotEmpty)
                                   Text('ملاحظة: ${ord.customerNote}',
-                                      style: const TextStyle(color: Colors.black54)),
+                                      style: const TextStyle(color: Colors.black87, fontWeight: FontWeight.w600)),
+                                if (ord.customerPhone.isNotEmpty)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 4),
+                                    child: Row(
+                                      children: [
+                                        const Icon(Icons.phone_rounded, size: 15, color: Color(0xFF059669)),
+                                        const SizedBox(width: 6),
+                                        SelectableText(
+                                          ord.customerPhone,
+                                          textDirection: TextDirection.ltr,
+                                          style: const TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w800,
+                                            color: Color(0xFF0F172A),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        InkWell(
+                                          onTap: () {
+                                            Clipboard.setData(ClipboardData(text: ord.customerPhone));
+                                            ScaffoldMessenger.of(context).showSnackBar(
+                                              const SnackBar(
+                                                content: Text('تم نسخ رقم العميل للاتصال به'),
+                                                duration: Duration(seconds: 2),
+                                              ),
+                                            );
+                                          },
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFFECFDF5),
+                                              borderRadius: BorderRadius.circular(6),
+                                            ),
+                                            child: const Text(
+                                              'نسخ الرقم',
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w700,
+                                                color: Color(0xFF059669),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                                 const SizedBox(height: 10),
                                 if (ord.status == OrderStatus.pendingStore)
                                   Wrap(
@@ -1878,10 +1928,68 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   'العميل: ${ord.customerName} (${ord.customerLabel})',
                                   style: const TextStyle(fontSize: 12.5, color: Colors.black54),
                                 ),
+                                if (ord.customerPhone.isNotEmpty)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 4),
+                                    child: Row(
+                                      children: [
+                                        const Icon(Icons.phone_rounded, size: 15, color: Color(0xFF059669)),
+                                        const SizedBox(width: 6),
+                                        SelectableText(
+                                          ord.customerPhone,
+                                          textDirection: TextDirection.ltr,
+                                          style: const TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w800,
+                                            color: Color(0xFF0F172A),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        InkWell(
+                                          onTap: () {
+                                            Clipboard.setData(ClipboardData(text: ord.customerPhone));
+                                            ScaffoldMessenger.of(context).showSnackBar(
+                                              const SnackBar(
+                                                content: Text('تم نسخ رقم العميل للاتصال به'),
+                                                duration: Duration(seconds: 2),
+                                              ),
+                                            );
+                                          },
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFFECFDF5),
+                                              borderRadius: BorderRadius.circular(6),
+                                            ),
+                                            child: const Text(
+                                              'نسخ الرقم',
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w700,
+                                                color: Color(0xFF059669),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                                 Text(
                                   'الحالة: ${ord.status.labelAr}',
                                   style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
                                 ),
+                                if (ord.customerNote.isNotEmpty)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 2),
+                                    child: Text(
+                                      'ملاحظة العميل: ${ord.customerNote}',
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        color: Color(0xFF9A3412),
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
                                 if (ord.claimedByName != null && ord.claimedByName!.isNotEmpty)
                                   Text(
                                     'المندوب: ${ord.claimedByName}',
@@ -2326,6 +2434,145 @@ class _KpiMini extends StatelessWidget {
           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: color),
         ),
       ],
+    );
+  }
+}
+
+
+class _SupportContactCard extends StatefulWidget {
+  final bool isAdmin;
+  const _SupportContactCard({required this.isAdmin});
+
+  @override
+  State<_SupportContactCard> createState() => _SupportContactCardState();
+}
+
+class _SupportContactCardState extends State<_SupportContactCard> {
+  String _phone = '';
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final p = await SupportContactService.fetchSupportPhone();
+    if (mounted) {
+      setState(() {
+        _phone = p;
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _editPhone() async {
+    final ctrl = TextEditingController(text: _phone);
+    final saved = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('رقم التواصل للعمل والشكاوى'),
+        content: TextField(
+          controller: ctrl,
+          keyboardType: TextInputType.phone,
+          textDirection: TextDirection.ltr,
+          decoration: const InputDecoration(
+            labelText: 'رقم الهاتف',
+            hintText: '+9639XXXXXXXX',
+            prefixIcon: Icon(Icons.support_agent_rounded),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('حفظ'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (saved == null) return;
+    try {
+      await SupportContactService.updateSupportPhone(saved);
+      if (!mounted) return;
+      setState(() => _phone = saved);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تم حفظ رقم التواصل بنجاح.')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(ErrorMapper.toArabicMessage(e)),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) return const SizedBox.shrink();
+    if (_phone.isEmpty && !widget.isAdmin) return const SizedBox.shrink();
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          children: [
+            const CircleAvatar(
+              backgroundColor: Color(0xFFFFF1EB),
+              child: Icon(Icons.support_agent_rounded, color: Color(0xFFFF5A1F)),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'للتواصل والشكاوى وطلبات العمل',
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    _phone.isNotEmpty ? _phone : 'لم يتم تحديد رقم بعد',
+                    textDirection: TextDirection.ltr,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: _phone.isNotEmpty ? const Color(0xFF0F172A) : Colors.black45,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (_phone.isNotEmpty)
+              IconButton(
+                tooltip: 'نسخ الرقم',
+                icon: const Icon(Icons.copy_rounded, color: Color(0xFF059669)),
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: _phone));
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('تم نسخ رقم التواصل والشكاوى'),
+                      duration: Duration(seconds: 2),
+                    ),
+                  );
+                },
+              ),
+            if (widget.isAdmin)
+              TextButton.icon(
+                onPressed: _editPhone,
+                icon: const Icon(Icons.edit_rounded, size: 16),
+                label: const Text('تعديل'),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }
