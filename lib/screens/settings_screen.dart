@@ -2659,9 +2659,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             child: Icon(Icons.payments_outlined,
                                 color: Color(0xFF10B981)),
                           ),
-                          title: const Text(
+                          title: Text(
                             'أسعار التوصيل للمناطق (${widget.appState.zones.length} منطقة)',
-                            style: TextStyle(fontWeight: FontWeight.w800),
+                            style: const TextStyle(fontWeight: FontWeight.w800),
                           ),
                           subtitle: Text(
                             'قواعد الأسعار الفعّالة: ${widget.appState.serverFeeRules.length}',
