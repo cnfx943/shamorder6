@@ -1,4 +1,4 @@
-// ShamOrder v4.1 — Edge Function: admin_create_employee
+// ShamOrder v9 — Edge Function: admin_create_employee
 // Securely allows an authenticated Admin to create a new employee account
 // (courier, store_owner, store_employee, accountant).
 // SUPABASE_SERVICE_ROLE_KEY stays strictly server-side (never shipped in Flutter).
@@ -13,62 +13,97 @@ const ALLOWED_EMPLOYEE_ROLES = new Set([
   "accountant",
 ]);
 
+const CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+
+function jsonResponse(body: Record<string, unknown>, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+  });
+}
+
 serve(async (req) => {
+  if (req.method === "OPTIONS") {
+    return new Response("ok", { headers: CORS_HEADERS });
+  }
   if (req.method !== "POST") {
-    return new Response(JSON.stringify({ error: "Method not allowed" }), {
-      status: 405,
-      headers: { "Content-Type": "application/json" },
-    });
+    return jsonResponse({ error: "Method not allowed" }, 405);
   }
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
   if (!supabaseUrl || !serviceKey || !anonKey) {
-    return new Response(
-      JSON.stringify({ error: "Server configuration missing" }),
-      { status: 500, headers: { "Content-Type": "application/json" } },
-    );
+    return jsonResponse({ error: "Server configuration missing" }, 500);
   }
 
   const authHeader = req.headers.get("Authorization") ?? "";
   if (!authHeader.startsWith("Bearer ")) {
-    return new Response(JSON.stringify({ error: "Unauthorized" }), {
-      status: 401,
-      headers: { "Content-Type": "application/json" },
-    });
+    return jsonResponse({ error: "Unauthorized" }, 401);
   }
 
   // 1) Verify caller identity via JWT
   const callerClient = createClient(supabaseUrl, anonKey, {
     global: { headers: { Authorization: authHeader } },
+    auth: { autoRefreshToken: false, persistSession: false },
   });
   const { data: userData, error: userErr } = await callerClient.auth.getUser();
   if (userErr || !userData?.user) {
-    return new Response(JSON.stringify({ error: "Invalid session" }), {
-      status: 401,
-      headers: { "Content-Type": "application/json" },
-    });
+    return jsonResponse({ error: userErr?.message ?? "Invalid session" }, 401);
   }
 
-  const admin = createClient(supabaseUrl, serviceKey);
+  const admin = createClient(supabaseUrl, serviceKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
 
   // 2) Confirm caller is an active admin in public.profiles
-  const { data: callerProfile, error: callerErr } = await admin
+  // First try via callerClient (RLS allows reading own row via id = auth.uid())
+  let callerProfile: { id: string; role: string; is_active: boolean } | null = null;
+  let lastErr: string | null = null;
+
+  const selfRes = await callerClient
     .from("profiles")
     .select("id, role, is_active")
     .eq("id", userData.user.id)
-    .single();
+    .maybeSingle();
 
-  if (
-    callerErr ||
-    !callerProfile ||
-    callerProfile.role !== "admin" ||
-    !callerProfile.is_active
-  ) {
-    return new Response(
-      JSON.stringify({ error: "Forbidden: admin role required" }),
-      { status: 403, headers: { "Content-Type": "application/json" } },
+  if (selfRes.data) {
+    callerProfile = selfRes.data;
+  } else {
+    lastErr = selfRes.error?.message ?? null;
+    const adminRes = await admin
+      .from("profiles")
+      .select("id, role, is_active")
+      .eq("id", userData.user.id)
+      .maybeSingle();
+    if (adminRes.data) {
+      callerProfile = adminRes.data;
+    } else if (adminRes.error) {
+      lastErr = adminRes.error.message;
+    }
+  }
+
+  if (!callerProfile) {
+    return jsonResponse(
+      {
+        error: lastErr
+          ? `Profile lookup failed: ${lastErr}`
+          : `Forbidden: profile not found for user ${userData.user.id}`,
+      },
+      403,
+    );
+  }
+
+  if (callerProfile.role !== "admin" || !callerProfile.is_active) {
+    return jsonResponse(
+      {
+        error: `Forbidden: admin role required (current role=${callerProfile.role}, active=${callerProfile.is_active})`,
+      },
+      403,
     );
   }
 
@@ -82,10 +117,7 @@ serve(async (req) => {
   try {
     body = await req.json();
   } catch {
-    return new Response(JSON.stringify({ error: "Invalid JSON payload" }), {
-      status: 400,
-      headers: { "Content-Type": "application/json" },
-    });
+    return jsonResponse({ error: "Invalid JSON payload" }, 400);
   }
 
   const fullName = (body.full_name ?? "").trim();
@@ -95,34 +127,25 @@ serve(async (req) => {
   const role = (body.role ?? "").trim();
 
   if (fullName.length < 2) {
-    return new Response(
-      JSON.stringify({ error: "الاسم الكامل مطلوب (حرفان على الأقل)." }),
-      { status: 400, headers: { "Content-Type": "application/json" } },
-    );
+    return jsonResponse({ error: "الاسم الكامل مطلوب (حرفان على الأقل)." }, 400);
   }
   if (!/^\+9639[0-9]{8}$/.test(phone)) {
-    return new Response(
-      JSON.stringify({ error: "رقم الهاتف السوري يجب أن يكون بصيغة +9639XXXXXXXX." }),
-      { status: 400, headers: { "Content-Type": "application/json" } },
+    return jsonResponse(
+      { error: "رقم الهاتف السوري يجب أن يكون بصيغة +9639XXXXXXXX." },
+      400,
     );
   }
   if (!email.includes("@")) {
-    return new Response(
-      JSON.stringify({ error: "البريد الإلكتروني غير صالح." }),
-      { status: 400, headers: { "Content-Type": "application/json" } },
-    );
+    return jsonResponse({ error: "البريد الإلكتروني غير صالح." }, 400);
   }
   if (password.length < 8) {
-    return new Response(
-      JSON.stringify({ error: "كلمة السر يجب أن تكون 8 أحرف على الأقل." }),
-      { status: 400, headers: { "Content-Type": "application/json" } },
+    return jsonResponse(
+      { error: "كلمة السر يجب أن تكون 8 أحرف على الأقل." },
+      400,
     );
   }
   if (!ALLOWED_EMPLOYEE_ROLES.has(role)) {
-    return new Response(
-      JSON.stringify({ error: "الدور غير مسموح به لإنشاء موظف." }),
-      { status: 400, headers: { "Content-Type": "application/json" } },
-    );
+    return jsonResponse({ error: "الدور غير مسموح به لإنشاء موظف." }, 400);
   }
 
   // 3) Create Auth user using service role
@@ -137,9 +160,9 @@ serve(async (req) => {
   });
 
   if (createErr || !created?.user) {
-    return new Response(
-      JSON.stringify({ error: createErr?.message ?? "Failed to create auth user" }),
-      { status: 400, headers: { "Content-Type": "application/json" } },
+    return jsonResponse(
+      { error: createErr?.message ?? "Failed to create auth user" },
+      400,
     );
   }
 
@@ -162,10 +185,7 @@ serve(async (req) => {
 
   if (profileErr) {
     await admin.auth.admin.deleteUser(newUserId);
-    return new Response(
-      JSON.stringify({ error: profileErr.message }),
-      { status: 400, headers: { "Content-Type": "application/json" } },
-    );
+    return jsonResponse({ error: profileErr.message }, 400);
   }
 
   // 5) Initialize driver rows if courier
@@ -193,14 +213,14 @@ serve(async (req) => {
     },
   });
 
-  return new Response(
-    JSON.stringify({
+  return jsonResponse(
+    {
       ok: true,
       id: newUserId,
       full_name: fullName,
       phone,
       role,
-    }),
-    { status: 201, headers: { "Content-Type": "application/json" } },
+    },
+    201,
   );
 });

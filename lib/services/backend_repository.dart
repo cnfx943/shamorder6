@@ -164,6 +164,7 @@ abstract class ShamOrderRepository {
     String badge = '',
     double commissionRate = 10.0,
     bool isOpen = true,
+    String? imageUrl,
   });
   Future<Map<String, dynamic>> adminUpdateStore({
     required String storeId,
@@ -177,6 +178,7 @@ abstract class ShamOrderRepository {
     required double commissionRate,
     required bool isOpen,
     required bool isActive,
+    String? imageUrl,
   });
   Future<List<Map<String, dynamic>>> adminListMenuItems(String storeId);
   Future<Map<String, dynamic>> adminCreateMenuItem({
@@ -185,6 +187,7 @@ abstract class ShamOrderRepository {
     required String description,
     required int priceSyp,
     bool isAvailable = true,
+    String? imageUrl,
   });
   Future<Map<String, dynamic>> adminUpdateMenuItem({
     required String menuItemId,
@@ -192,6 +195,7 @@ abstract class ShamOrderRepository {
     required String description,
     required int priceSyp,
     required bool isAvailable,
+    String? imageUrl,
   });
   Future<Map<String, dynamic>> adminCreateEmployee({
     required String fullName,
@@ -212,6 +216,14 @@ abstract class ShamOrderRepository {
 
   // ShamCash QR image upload (v5.0)
   Future<String> adminUploadShamCashQr({
+    required String fileName,
+    required List<int> bytes,
+    required String contentType,
+  });
+
+  // Catalog image upload (stores & menu items, v9.0)
+  Future<String> adminUploadCatalogImage({
+    required String folder,
     required String fileName,
     required List<int> bytes,
     required String contentType,

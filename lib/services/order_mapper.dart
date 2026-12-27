@@ -106,8 +106,12 @@ ActiveOrder mapServerOrderToActiveOrder(
   return ActiveOrder(
     id: row['id'] as String,
     clientRequestId: (row['client_request_id'] as String?) ?? '',
-    customerName: (row['customer_name'] as String?) ?? 'عميل',
-    customerPhone: (row['customer_phone'] as String?) ?? '',
+    customerName: (row['customer_name'] as String?) ??
+        ((row['customer'] is Map) ? (row['customer']['full_name'] as String?) : null) ??
+        'عميل',
+    customerPhone: (row['customer_phone'] as String?) ??
+        ((row['customer'] is Map) ? (row['customer']['phone'] as String?) : null) ??
+        '',
     restaurant: store,
     customerLocation: LatLng(
       (row['delivery_lat'] as num?)?.toDouble() ?? store.location.latitude,

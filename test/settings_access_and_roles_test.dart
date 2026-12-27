@@ -235,6 +235,7 @@ class _StubRepository implements ShamOrderRepository {
   Future<Map<String, dynamic>> adminSetStoreActive({
     required String storeId,
     required bool isActive,
+    String? imageUrl,
   }) async =>
       const {};
   @override
@@ -307,6 +308,7 @@ class _StubRepository implements ShamOrderRepository {
     String badge = '',
     double commissionRate = 10.0,
     bool isOpen = true,
+    String? imageUrl,
   }) async =>
       const {};
 
@@ -337,6 +339,7 @@ class _StubRepository implements ShamOrderRepository {
     required String description,
     required int priceSyp,
     bool isAvailable = true,
+    String? imageUrl,
   }) async =>
       const {};
 
@@ -347,6 +350,7 @@ class _StubRepository implements ShamOrderRepository {
     required String description,
     required int priceSyp,
     required bool isAvailable,
+    String? imageUrl,
   }) async =>
       const {};
 
@@ -383,6 +387,15 @@ class _StubRepository implements ShamOrderRepository {
     required String contentType,
   }) async =>
       'https://example.invalid/qr.png';
+
+  @override
+  Future<String> adminUploadCatalogImage({
+    required String folder,
+    required String fileName,
+    required List<int> bytes,
+    required String contentType,
+  }) async =>
+      'https://example.invalid/$folder/$fileName';
 }
 
 

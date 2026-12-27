@@ -632,6 +632,7 @@ class AppState extends ChangeNotifier {
     String badge = '',
     double commissionRate = 10.0,
     bool isOpen = true,
+    String? imageUrl,
   }) =>
       _runRemote(
         (repo) => repo.adminCreateStore(
@@ -644,6 +645,7 @@ class AppState extends ChangeNotifier {
           badge: badge,
           commissionRate: commissionRate,
           isOpen: isOpen,
+          imageUrl: imageUrl,
         ),
       );
 
@@ -659,6 +661,7 @@ class AppState extends ChangeNotifier {
     required double commissionRate,
     required bool isOpen,
     required bool isActive,
+    String? imageUrl,
   }) =>
       _runRemote(
         (repo) => repo.adminUpdateStore(
@@ -673,6 +676,7 @@ class AppState extends ChangeNotifier {
           commissionRate: commissionRate,
           isOpen: isOpen,
           isActive: isActive,
+          imageUrl: imageUrl,
         ),
       );
 
@@ -701,6 +705,7 @@ class AppState extends ChangeNotifier {
     required String description,
     required int priceSyp,
     bool isAvailable = true,
+    String? imageUrl,
   }) =>
       _runRemote(
         (repo) => repo.adminCreateMenuItem(
@@ -709,6 +714,7 @@ class AppState extends ChangeNotifier {
           description: description,
           priceSyp: priceSyp,
           isAvailable: isAvailable,
+          imageUrl: imageUrl,
         ),
       );
 
@@ -718,6 +724,7 @@ class AppState extends ChangeNotifier {
     required String description,
     required int priceSyp,
     required bool isAvailable,
+    String? imageUrl,
   }) =>
       _runRemote(
         (repo) => repo.adminUpdateMenuItem(
@@ -726,6 +733,7 @@ class AppState extends ChangeNotifier {
           description: description,
           priceSyp: priceSyp,
           isAvailable: isAvailable,
+          imageUrl: imageUrl,
         ),
       );
 
@@ -737,6 +745,22 @@ class AppState extends ChangeNotifier {
     final repo = repository;
     if (repo == null) throw StateError('الخادم (Supabase) غير مُعدّ.');
     return repo.adminUploadShamCashQr(
+      fileName: fileName,
+      bytes: bytes,
+      contentType: contentType,
+    );
+  }
+
+  Future<String> adminUploadCatalogImageRemote({
+    required String folder,
+    required String fileName,
+    required List<int> bytes,
+    required String contentType,
+  }) async {
+    final repo = repository;
+    if (repo == null) throw StateError('الخادم (Supabase) غير مُعدّ.');
+    return repo.adminUploadCatalogImage(
+      folder: folder,
       fileName: fileName,
       bytes: bytes,
       contentType: contentType,

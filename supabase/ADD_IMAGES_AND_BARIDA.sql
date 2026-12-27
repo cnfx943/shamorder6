@@ -3,9 +3,16 @@
 -- يُنفّذ مرة واحدة في: Supabase Dashboard → SQL Editor
 -- =========================================================
 
--- 1) إضافة منطقة "الباردة" قريبة من صحنايا
-insert into public.zones (id, name_ar, lat, lng, radius_meters, color_hex)
-values ('albarida', 'الباردة', 33.4200, 36.2350, 1600, '#0EA5E9')
+-- 1) إضافة منطقة "الباردة" قريبة من صحنايا (بصيغة PostGIS الصحيحة)
+insert into public.zones (id, name_ar, center, radius_meters, boundary, color_hex)
+values (
+  'albarida',
+  'الباردة',
+  ST_SetSRID(ST_MakePoint(36.2350, 33.4200), 4326)::geography,
+  1600,
+  ST_Buffer(ST_SetSRID(ST_MakePoint(36.2350, 33.4200), 4326)::geography, 1600),
+  '#0EA5E9'
+)
 on conflict (id) do nothing;
 
 -- 2) إضافة عمود صورة اختياري للمطاعم والوجبات

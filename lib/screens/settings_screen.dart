@@ -4,6 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../config/app_config.dart';
 import '../models/models.dart';
 import '../services/app_state.dart';
@@ -13,7 +16,9 @@ import '../services/error_mapper.dart';
 import '../services/phone_utils.dart';
 import '../services/support_contact_service.dart';
 import 'employee_id_upload_screen.dart';
+import 'location_picker_screen.dart';
 import 'login_screen.dart';
+import 'privacy_policy_screen.dart';
 import 'staff_locations_map_screen.dart';
 import 'tracking_screen.dart';
 
@@ -277,6 +282,60 @@ class _SettingsScreenState extends State<SettingsScreen> {
     } finally {
       passCtrl.dispose();
       confirmCtrl.dispose();
+    }
+  }
+
+  Future<void> _promptDeleteEmployee(Map<String, dynamic> emp) async {
+    final empId = emp['id'] as String?;
+    final empName = (emp['full_name'] as String?) ?? 'هذا الموظف';
+    final empPhone = (emp['phone'] as String?) ?? '';
+    if (empId == null || empId.isEmpty) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('حذف الموظف'),
+        content: Text(
+          'هل أنت متأكد من حذف «$empName» ($empPhone) من قائمة الموظفين؟\n\nسيتم سحب صلاحياته وإيقاف حسابه فوراً مع الحفاظ على سجل الطلبات السابقة.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('نعم، حذف'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    setState(() => _isBusy = true);
+    try {
+      await Supabase.instance.client.rpc(
+        'admin_delete_employee',
+        params: {'p_employee_id': empId},
+      );
+      await widget.appState.loadAuthenticatedData();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تم حذف الموظف «$empName» بنجاح.')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(ErrorMapper.toArabicMessage(e)),
+            backgroundColor: Colors.red.shade700,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
     }
   }
 
@@ -718,6 +777,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     var storeType = (existing?['type'] as String?) ?? 'restaurant';
     var isOpen = (existing?['is_open'] as bool?) ?? true;
     var isActive = (existing?['is_active'] as bool?) ?? true;
+    String? storeImageUrl = (existing?['image_url'] as String?) ?? existingRest?.imageUrl;
+    var uploadingStoreImage = false;
+    var storeImageChanged = false;
     final formKey = GlobalKey<FormState>();
 
     try {
@@ -796,6 +858,150 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     TextFormField(
                       controller: badgeCtrl,
                       decoration: const InputDecoration(labelText: 'شارة مميزة (اختياري)'),
+                    ),
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFAF6F2),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFEDE4DC)),
+                      ),
+                      child: Row(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(10),
+                            child: (storeImageUrl != null && storeImageUrl!.isNotEmpty)
+                                ? Image.network(
+                                    storeImageUrl!,
+                                    width: 56,
+                                    height: 56,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, __, ___) => Container(
+                                      width: 56,
+                                      height: 56,
+                                      color: Colors.grey.shade200,
+                                      child: const Icon(Icons.broken_image_outlined),
+                                    ),
+                                  )
+                                : Container(
+                                    width: 56,
+                                    height: 56,
+                                    color: Colors.orange.shade50,
+                                    child: const Icon(
+                                      Icons.storefront_rounded,
+                                      color: Color(0xFFFF5A1F),
+                                    ),
+                                  ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: uploadingStoreImage
+                                  ? null
+                                  : () async {
+                                      final picker = ImagePicker();
+                                      final picked = await picker.pickImage(
+                                        source: ImageSource.gallery,
+                                        imageQuality: 82,
+                                        maxWidth: 1200,
+                                      );
+                                      if (picked == null) return;
+                                      setLocal(() => uploadingStoreImage = true);
+                                      try {
+                                        final bytes = await picked.readAsBytes();
+                                        final lower = picked.name.toLowerCase();
+                                        final mime = lower.endsWith('.png')
+                                            ? 'image/png'
+                                            : (lower.endsWith('.webp')
+                                                ? 'image/webp'
+                                                : 'image/jpeg');
+                                        final url = await widget.appState
+                                            .adminUploadCatalogImageRemote(
+                                          folder: 'stores',
+                                          fileName: picked.name,
+                                          bytes: bytes,
+                                          contentType: mime,
+                                        );
+                                        setLocal(() {
+                                          storeImageUrl = url;
+                                          storeImageChanged = true;
+                                        });
+                                      } catch (e) {
+                                        if (ctx.mounted) {
+                                          ScaffoldMessenger.of(ctx).showSnackBar(
+                                            SnackBar(
+                                              content: Text(
+                                                ErrorMapper.toArabicMessage(e),
+                                              ),
+                                              backgroundColor: Colors.red.shade700,
+                                            ),
+                                          );
+                                        }
+                                      } finally {
+                                        if (ctx.mounted) {
+                                          setLocal(() => uploadingStoreImage = false);
+                                        }
+                                      }
+                                    },
+                              icon: uploadingStoreImage
+                                  ? const SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(strokeWidth: 2),
+                                    )
+                                  : const Icon(Icons.add_photo_alternate_outlined, size: 18),
+                              label: Text(
+                                uploadingStoreImage
+                                    ? 'جاري الرفع...'
+                                    : (storeImageUrl == null || storeImageUrl!.isEmpty
+                                        ? 'اختيار صورة للمطعم'
+                                        : 'تغيير صورة المطعم'),
+                                style: const TextStyle(fontSize: 12.5),
+                              ),
+                            ),
+                          ),
+                          if (storeImageUrl != null && storeImageUrl!.isNotEmpty)
+                            IconButton(
+                              tooltip: 'إزالة الصورة',
+                              onPressed: uploadingStoreImage
+                                  ? null
+                                  : () => setLocal(() {
+                                        storeImageUrl = null;
+                                        storeImageChanged = true;
+                                      }),
+                              icon: Icon(Icons.delete_outline, color: Colors.red.shade600, size: 20),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: () async {
+                          final fallbackZone = findZone(selectedZoneId);
+                          final initLat = double.tryParse(latCtrl.text.trim()) ??
+                              fallbackZone.center.latitude;
+                          final initLng = double.tryParse(lngCtrl.text.trim()) ??
+                              fallbackZone.center.longitude;
+                          final picked = await Navigator.of(ctx).push<LatLng>(
+                            MaterialPageRoute(
+                              builder: (_) => LocationPickerScreen(
+                                initialLocation: LatLng(initLat, initLng),
+                              ),
+                            ),
+                          );
+                          if (picked != null) {
+                            setLocal(() {
+                              latCtrl.text = picked.latitude.toStringAsFixed(6);
+                              lngCtrl.text = picked.longitude.toStringAsFixed(6);
+                            });
+                          }
+                        },
+                        icon: const Icon(Icons.map_rounded, color: Color(0xFFFF5A1F)),
+                        label: const Text('تحديد الموقع على الخريطة'),
+                      ),
                     ),
                     const SizedBox(height: 10),
                     Row(
@@ -878,6 +1084,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             commissionRate: comm,
             isOpen: isOpen,
             isActive: isActive,
+            imageUrl: storeImageChanged ? (storeImageUrl ?? '') : null,
           ),
           successMessage: 'تم تحديث بيانات المتجر بنجاح.',
         );
@@ -893,6 +1100,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             badge: badge,
             commissionRate: comm,
             isOpen: isOpen,
+            imageUrl: storeImageUrl,
           ),
           successMessage: 'تمت إضافة المتجر بنجاح.',
         );
@@ -948,6 +1156,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             final priceCtrl =
                 TextEditingController(text: '${item?['price_syp'] ?? ''}');
             var available = (item?['is_available'] as bool?) ?? true;
+            String? itemImageUrl = item?['image_url'] as String?;
+            var uploadingItemImage = false;
+            var itemImageChanged = false;
             final fKey = GlobalKey<FormState>();
             try {
               final ok = await showDialog<bool>(
@@ -981,6 +1192,122 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   (int.tryParse((v ?? '').trim()) ?? 0) <= 0
                                       ? 'أدخل سعراً أكبر من صفر'
                                       : null,
+                            ),
+                            const SizedBox(height: 12),
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFAF6F2),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: const Color(0xFFEDE4DC)),
+                              ),
+                              child: Row(
+                                children: [
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(10),
+                                    child: (itemImageUrl != null && itemImageUrl!.isNotEmpty)
+                                        ? Image.network(
+                                            itemImageUrl!,
+                                            width: 50,
+                                            height: 50,
+                                            fit: BoxFit.cover,
+                                            errorBuilder: (_, __, ___) => Container(
+                                              width: 50,
+                                              height: 50,
+                                              color: Colors.grey.shade200,
+                                              child: const Icon(Icons.broken_image_outlined),
+                                            ),
+                                          )
+                                        : Container(
+                                            width: 50,
+                                            height: 50,
+                                            color: Colors.orange.shade50,
+                                            child: const Icon(
+                                              Icons.fastfood_rounded,
+                                              color: Color(0xFFFF5A1F),
+                                            ),
+                                          ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: OutlinedButton.icon(
+                                      onPressed: uploadingItemImage
+                                          ? null
+                                          : () async {
+                                              final picker = ImagePicker();
+                                              final picked = await picker.pickImage(
+                                                source: ImageSource.gallery,
+                                                imageQuality: 82,
+                                                maxWidth: 1024,
+                                              );
+                                              if (picked == null) return;
+                                              setLocal(() => uploadingItemImage = true);
+                                              try {
+                                                final bytes = await picked.readAsBytes();
+                                                final lower = picked.name.toLowerCase();
+                                                final mime = lower.endsWith('.png')
+                                                    ? 'image/png'
+                                                    : (lower.endsWith('.webp')
+                                                        ? 'image/webp'
+                                                        : 'image/jpeg');
+                                                final url = await widget.appState
+                                                    .adminUploadCatalogImageRemote(
+                                                  folder: 'menu_items',
+                                                  fileName: picked.name,
+                                                  bytes: bytes,
+                                                  contentType: mime,
+                                                );
+                                                setLocal(() {
+                                                  itemImageUrl = url;
+                                                  itemImageChanged = true;
+                                                });
+                                              } catch (e) {
+                                                if (ctx.mounted) {
+                                                  ScaffoldMessenger.of(ctx).showSnackBar(
+                                                    SnackBar(
+                                                      content: Text(
+                                                        ErrorMapper.toArabicMessage(e),
+                                                      ),
+                                                      backgroundColor: Colors.red.shade700,
+                                                    ),
+                                                  );
+                                                }
+                                              } finally {
+                                                if (ctx.mounted) {
+                                                  setLocal(() => uploadingItemImage = false);
+                                                }
+                                              }
+                                            },
+                                      icon: uploadingItemImage
+                                          ? const SizedBox(
+                                              width: 16,
+                                              height: 16,
+                                              child: CircularProgressIndicator(strokeWidth: 2),
+                                            )
+                                          : const Icon(Icons.add_photo_alternate_outlined, size: 18),
+                                      label: Text(
+                                        uploadingItemImage
+                                            ? 'جاري الرفع...'
+                                            : (itemImageUrl == null || itemImageUrl!.isEmpty
+                                                ? 'صورة للوجبة (اختياري)'
+                                                : 'تغيير صورة الوجبة'),
+                                        style: const TextStyle(fontSize: 12),
+                                      ),
+                                    ),
+                                  ),
+                                  if (itemImageUrl != null && itemImageUrl!.isNotEmpty)
+                                    IconButton(
+                                      tooltip: 'إزالة الصورة',
+                                      onPressed: uploadingItemImage
+                                          ? null
+                                          : () => setLocal(() {
+                                                itemImageUrl = null;
+                                                itemImageChanged = true;
+                                              }),
+                                      icon: Icon(Icons.delete_outline, color: Colors.red.shade600, size: 20),
+                                    ),
+                                ],
+                              ),
                             ),
                             SwitchListTile(
                               contentPadding: EdgeInsets.zero,
@@ -1018,6 +1345,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     description: descCtrl.text.trim(),
                     priceSyp: int.parse(priceCtrl.text.trim()),
                     isAvailable: available,
+                    imageUrl: itemImageChanged ? (itemImageUrl ?? '') : null,
                   ),
                   successMessage: 'تم تحديث الصنف والسعر.',
                 );
@@ -1029,6 +1357,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     description: descCtrl.text.trim(),
                     priceSyp: int.parse(priceCtrl.text.trim()),
                     isAvailable: available,
+                    imageUrl: itemImageUrl,
                   ),
                   successMessage: 'تمت إضافة الصنف الجديد.',
                 );
@@ -1552,6 +1881,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
                   const SizedBox(height: 10),
                   _SupportContactCard(isAdmin: role == UserRole.admin),
+                  const SizedBox(height: 8),
+                  Card(
+                    child: ListTile(
+                      leading: const CircleAvatar(
+                        backgroundColor: Color(0xFFEFF6FF),
+                        child: Icon(Icons.privacy_tip_outlined, color: Color(0xFF2563EB)),
+                      ),
+                      title: const Text(
+                        'سياسة الخصوصية وشروط الاستخدام',
+                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                      ),
+                      trailing: const Icon(Icons.chevron_left_rounded),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const PrivacyPolicyScreen(),
+                        ),
+                      ),
+                    ),
+                  ),
                   const SizedBox(height: 14),
 
                   // Customer view
@@ -1757,21 +2105,126 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       style: TextStyle(fontWeight: FontWeight.w900, fontSize: 15),
                     ),
                     ...widget.appState.serverAvailableCourierOrders.map(
-                      (row) => Card(
-                        child: ListTile(
-                          title: Text('${row['store_name']} • ${row['delivery_label']}'),
-                          subtitle: Text('المسافة: ${row['distance_km']} كم • أجرة: ${row['delivery_fee_syp']} ل.س'),
-                          trailing: FilledButton.tonal(
-                            onPressed: _isBusy
-                                ? null
-                                : () => _runRemoteAction(
-                                      () => widget.appState.claimOrderRemote(row['order_id'] as String),
-                                      successMessage: 'تم استلام الطلب.',
+                      (row) {
+                        final cName = (row['customer_name'] as String?) ?? 'عميل';
+                        final cPhone = (row['customer_phone'] as String?) ?? '';
+                        final cNote = (row['customer_note'] as String?) ?? '';
+                        final details = (row['delivery_details'] as String?) ?? '';
+                        final itemsText = (row['items_summary'] as String?) ?? '';
+                        final totalSyp = row['total_syp'];
+                        final isShamCash = (row['payment_method'] as String?) == 'sham_cash';
+                        return Card(
+                          margin: const EdgeInsets.only(bottom: 10),
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            '${row['store_name']} • ${row['delivery_label']}',
+                                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5),
+                                          ),
+                                          const SizedBox(height: 3),
+                                          Text(
+                                            'المسافة: ${row['distance_km']} كم • أجرة التوصيل: ${row['delivery_fee_syp']} ل.س${totalSyp != null ? ' • الإجمالي: $totalSyp ل.س' : ''}',
+                                            style: TextStyle(fontSize: 12.5, color: Colors.grey.shade700),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            'الزبون: $cName • الدفع: ${isShamCash ? 'شام كاش' : 'عند الاستلام'}',
+                                            style: TextStyle(fontSize: 12.5, color: Colors.grey.shade800),
+                                          ),
+                                        ],
+                                      ),
                                     ),
-                            child: const Text('استلام'),
+                                    const SizedBox(width: 8),
+                                    FilledButton.tonal(
+                                      onPressed: _isBusy
+                                          ? null
+                                          : () => _runRemoteAction(
+                                                () => widget.appState.claimOrderRemote(row['order_id'] as String),
+                                                successMessage: 'تم استلام الطلب.',
+                                              ),
+                                      child: const Text('استلام'),
+                                    ),
+                                  ],
+                                ),
+                                if (cPhone.isNotEmpty) ...[
+                                  const SizedBox(height: 6),
+                                  Row(
+                                    children: [
+                                      const Icon(Icons.phone_rounded, size: 15, color: Color(0xFF0F766E)),
+                                      const SizedBox(width: 4),
+                                      Expanded(
+                                        child: Text(
+                                          cPhone,
+                                          textDirection: TextDirection.ltr,
+                                          style: const TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w600,
+                                            color: Color(0xFF0F766E),
+                                          ),
+                                        ),
+                                      ),
+                                      IconButton(
+                                        tooltip: 'نسخ رقم الزبون',
+                                        visualDensity: VisualDensity.compact,
+                                        icon: const Icon(Icons.copy_rounded, size: 16),
+                                        onPressed: () {
+                                          Clipboard.setData(ClipboardData(text: cPhone));
+                                          ScaffoldMessenger.of(context).showSnackBar(
+                                            const SnackBar(content: Text('تم نسخ رقم الزبون')),
+                                          );
+                                        },
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                                if (itemsText.isNotEmpty) ...[
+                                  const SizedBox(height: 6),
+                                  Container(
+                                    width: double.infinity,
+                                    padding: const EdgeInsets.all(8),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFFAF6F2),
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Text(
+                                      'الطلب: $itemsText',
+                                      style: const TextStyle(fontSize: 12.5, height: 1.4),
+                                    ),
+                                  ),
+                                ],
+                                if (details.isNotEmpty) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'تفاصيل العنوان: $details',
+                                    style: TextStyle(fontSize: 12.5, color: Colors.grey.shade800),
+                                  ),
+                                ],
+                                if (cNote.isNotEmpty) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'ملاحظة الزبون: $cNote',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: Colors.orange.shade900,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
                           ),
-                        ),
-                      ),
+                        );
+                      },
                     ),
                     const SizedBox(height: 10),
                     const Text(
@@ -1780,17 +2233,101 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                     ...allOrders.where((o) => o.status == OrderStatus.onTheWay).map(
                           (ord) => Card(
-                            child: ListTile(
-                              title: Text('${ord.restaurant.name} → ${ord.customerLabel}'),
-                              subtitle: Text('الإجمالي: ${ord.total} ل.س'),
-                              trailing: FilledButton(
-                                onPressed: _isBusy
-                                    ? null
-                                    : () => _runRemoteAction(
-                                          () => widget.appState.completeDeliveryRemote(ord.id),
-                                          successMessage: 'تم تأكيد التسليم.',
+                            margin: const EdgeInsets.only(bottom: 10),
+                            child: Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              '${ord.restaurant.name} → ${ord.customerLabel}',
+                                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5),
+                                            ),
+                                            const SizedBox(height: 3),
+                                            Text(
+                                              'الزبون: ${ord.customerName} • الإجمالي: ${ord.total} ل.س',
+                                              style: TextStyle(fontSize: 12.5, color: Colors.grey.shade800),
+                                            ),
+                                          ],
                                         ),
-                                child: const Text('تم التسليم'),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      FilledButton(
+                                        onPressed: _isBusy
+                                            ? null
+                                            : () => _runRemoteAction(
+                                                  () => widget.appState.completeDeliveryRemote(ord.id),
+                                                  successMessage: 'تم تأكيد التسليم.',
+                                                ),
+                                        child: const Text('تم التسليم'),
+                                      ),
+                                    ],
+                                  ),
+                                  if (ord.customerPhone.isNotEmpty) ...[
+                                    const SizedBox(height: 6),
+                                    Row(
+                                      children: [
+                                        const Icon(Icons.phone_rounded, size: 15, color: Color(0xFF0F766E)),
+                                        const SizedBox(width: 4),
+                                        Expanded(
+                                          child: Text(
+                                            ord.customerPhone,
+                                            textDirection: TextDirection.ltr,
+                                            style: const TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w600,
+                                              color: Color(0xFF0F766E),
+                                            ),
+                                          ),
+                                        ),
+                                        IconButton(
+                                          tooltip: 'نسخ رقم الزبون',
+                                          visualDensity: VisualDensity.compact,
+                                          icon: const Icon(Icons.copy_rounded, size: 16),
+                                          onPressed: () {
+                                            Clipboard.setData(ClipboardData(text: ord.customerPhone));
+                                            ScaffoldMessenger.of(context).showSnackBar(
+                                              const SnackBar(content: Text('تم نسخ رقم الزبون')),
+                                            );
+                                          },
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                  if (ord.itemsSummary.isNotEmpty) ...[
+                                    const SizedBox(height: 6),
+                                    Container(
+                                      width: double.infinity,
+                                      padding: const EdgeInsets.all(8),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFFAF6F2),
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Text(
+                                        'الطلب: ${ord.itemsSummary}',
+                                        style: const TextStyle(fontSize: 12.5, height: 1.4),
+                                      ),
+                                    ),
+                                  ],
+                                  if (ord.customerNote.isNotEmpty) ...[
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      'ملاحظة الزبون: ${ord.customerNote}',
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: Colors.orange.shade900,
+                                      ),
+                                    ),
+                                  ],
+                                ],
                               ),
                             ),
                           ),
@@ -2123,7 +2660,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 color: Color(0xFF10B981)),
                           ),
                           title: const Text(
-                            'أسعار التوصيل للمناطق (18 منطقة)',
+                            'أسعار التوصيل للمناطق (${widget.appState.zones.length} منطقة)',
                             style: TextStyle(fontWeight: FontWeight.w800),
                           ),
                           subtitle: Text(
@@ -2352,6 +2889,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                         icon: const Icon(Icons.lock_reset_rounded, size: 17),
                                         label: const Text('تغيير كلمة السر'),
                                       ),
+                                      OutlinedButton.icon(
+                                        style: OutlinedButton.styleFrom(
+                                          foregroundColor: Colors.red.shade700,
+                                          side: BorderSide(color: Colors.red.shade200),
+                                        ),
+                                        onPressed: _isBusy
+                                            ? null
+                                            : () => _promptDeleteEmployee(emp),
+                                        icon: const Icon(Icons.delete_outline_rounded, size: 17),
+                                        label: const Text('حذف'),
+                                      ),
                                     ],
                                   ),
                                 ],
@@ -2550,6 +3098,32 @@ class _SupportContactCardState extends State<_SupportContactCard> {
                 ],
               ),
             ),
+            if (_phone.isNotEmpty)
+              IconButton(
+                tooltip: 'فتح واتساب',
+                icon: const Icon(Icons.chat_rounded, color: Color(0xFF16A34A)),
+                onPressed: () async {
+                  var digits = _phone.replaceAll(RegExp(r'[^0-9]'), '');
+                  if (digits.startsWith('09') && digits.length == 10) {
+                    digits = '963${digits.substring(1)}';
+                  }
+                  final uri = Uri.parse('https://wa.me/$digits');
+                  try {
+                    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+                    if (!ok && mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('تعذر فتح واتساب على هذا الهاتف.')),
+                      );
+                    }
+                  } catch (_) {
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('تعذر فتح واتساب على هذا الهاتف.')),
+                      );
+                    }
+                  }
+                },
+              ),
             if (_phone.isNotEmpty)
               IconButton(
                 tooltip: 'نسخ الرقم',

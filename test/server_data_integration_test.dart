@@ -197,6 +197,7 @@ class _InMemoryServerRepo implements ShamOrderRepository {
     String badge = '',
     double commissionRate = 10.0,
     bool isOpen = true,
+    String? imageUrl,
   }) async =>
       const {};
 
@@ -213,6 +214,7 @@ class _InMemoryServerRepo implements ShamOrderRepository {
     required double commissionRate,
     required bool isOpen,
     required bool isActive,
+    String? imageUrl,
   }) async =>
       const {};
 
@@ -227,6 +229,7 @@ class _InMemoryServerRepo implements ShamOrderRepository {
     required String description,
     required int priceSyp,
     bool isAvailable = true,
+    String? imageUrl,
   }) async =>
       const {};
 
@@ -237,6 +240,7 @@ class _InMemoryServerRepo implements ShamOrderRepository {
     required String description,
     required int priceSyp,
     required bool isAvailable,
+    String? imageUrl,
   }) async =>
       const {};
 
@@ -273,6 +277,15 @@ class _InMemoryServerRepo implements ShamOrderRepository {
     required String contentType,
   }) async =>
       'https://example.invalid/qr.png';
+
+  @override
+  Future<String> adminUploadCatalogImage({
+    required String folder,
+    required String fileName,
+    required List<int> bytes,
+    required String contentType,
+  }) async =>
+      'https://example.invalid/$folder/$fileName';
 }
 
 

@@ -1,5 +1,5 @@
 name: shamorder
-description: شام أوردر — تطبيق توصيل الطعام والسوبر ماركت لدمشق وريفها (18 منطقة) مع خرائط OpenStreetMap المجانية وSupabase، شام كاش، وتطبيع الرقم السوري.
+description: شام أوردر — تطبيق توصيل الطعام والسوبر ماركت لدمشق وريفها (19 منطقة) مع خرائط OpenStreetMap المجانية وSupabase، شام كاش، وتطبيع الرقم السوري.
 publish_to: 'none'
 version: 5.0.0+1
 
@@ -19,6 +19,7 @@ dependencies:
   supabase_flutter: ^2.8.0
   flutter_secure_storage: ^9.2.4
   image_picker: ^1.1.2
+  url_launcher: ^6.3.1
 
 dev_dependencies:
   flutter_test:

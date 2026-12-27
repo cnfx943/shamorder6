@@ -39,6 +39,7 @@ class SupabaseShamOrderRepository implements ShamOrderRepository {
         .from('orders')
         .select(
           '*, order_items(*), order_history(*), '
+          'customer:profiles!orders_customer_id_fkey(full_name, phone), '
           'payments(status, method, sham_cash_references(transfer_ref, is_verified))',
         )
         .order('created_at', ascending: false);
@@ -633,7 +634,7 @@ class SupabaseShamOrderRepository implements ShamOrderRepository {
   Future<List<Map<String, dynamic>>> adminListAllStores() async {
     final rows = await _client
         .from('stores')
-        .select('id, name, zone_id, type, prep_minutes, badge, commission_rate, is_open, is_active, created_at')
+        .select('id, name, zone_id, type, prep_minutes, badge, commission_rate, is_open, is_active, image_url, created_at')
         .order('created_at', ascending: false);
     return (rows as List<dynamic>)
         .map((e) => Map<String, dynamic>.from(e as Map))
@@ -651,6 +652,7 @@ class SupabaseShamOrderRepository implements ShamOrderRepository {
     String badge = '',
     double commissionRate = 10.0,
     bool isOpen = true,
+    String? imageUrl,
   }) async {
     final row = await _client
         .from('stores')
@@ -664,8 +666,9 @@ class SupabaseShamOrderRepository implements ShamOrderRepository {
           'commission_rate': commissionRate,
           'is_open': isOpen,
           'is_active': true,
+          if (imageUrl != null) 'image_url': imageUrl.trim().isEmpty ? null : imageUrl.trim(),
         })
-        .select('id, name, zone_id, type, prep_minutes, badge, commission_rate, is_open, is_active')
+        .select('id, name, zone_id, type, prep_minutes, badge, commission_rate, is_open, is_active, image_url')
         .single();
     return Map<String, dynamic>.from(row);
   }
@@ -683,22 +686,27 @@ class SupabaseShamOrderRepository implements ShamOrderRepository {
     required double commissionRate,
     required bool isOpen,
     required bool isActive,
+    String? imageUrl,
   }) async {
+    final payload = <String, dynamic>{
+      'name': name.trim(),
+      'zone_id': zoneId,
+      'type': type,
+      'location': 'SRID=4326;POINT($lng $lat)',
+      'prep_minutes': prepMinutes,
+      'badge': badge.trim(),
+      'commission_rate': commissionRate,
+      'is_open': isOpen,
+      'is_active': isActive,
+    };
+    if (imageUrl != null) {
+      payload['image_url'] = imageUrl.trim().isEmpty ? null : imageUrl.trim();
+    }
     final row = await _client
         .from('stores')
-        .update({
-          'name': name.trim(),
-          'zone_id': zoneId,
-          'type': type,
-          'location': 'SRID=4326;POINT($lng $lat)',
-          'prep_minutes': prepMinutes,
-          'badge': badge.trim(),
-          'commission_rate': commissionRate,
-          'is_open': isOpen,
-          'is_active': isActive,
-        })
+        .update(payload)
         .eq('id', storeId)
-        .select('id, name, zone_id, type, prep_minutes, badge, commission_rate, is_open, is_active')
+        .select('id, name, zone_id, type, prep_minutes, badge, commission_rate, is_open, is_active, image_url')
         .single();
     return Map<String, dynamic>.from(row);
   }
@@ -707,7 +715,7 @@ class SupabaseShamOrderRepository implements ShamOrderRepository {
   Future<List<Map<String, dynamic>>> adminListMenuItems(String storeId) async {
     final rows = await _client
         .from('menu_items')
-        .select('id, store_id, name, description, price_syp, is_available, is_archived')
+        .select('id, store_id, name, description, price_syp, is_available, is_archived, image_url')
         .eq('store_id', storeId)
         .eq('is_archived', false)
         .order('created_at', ascending: true);
@@ -723,6 +731,7 @@ class SupabaseShamOrderRepository implements ShamOrderRepository {
     required String description,
     required int priceSyp,
     bool isAvailable = true,
+    String? imageUrl,
   }) async {
     final row = await _client
         .from('menu_items')
@@ -733,8 +742,9 @@ class SupabaseShamOrderRepository implements ShamOrderRepository {
           'price_syp': priceSyp,
           'is_available': isAvailable,
           'is_archived': false,
+          if (imageUrl != null) 'image_url': imageUrl.trim().isEmpty ? null : imageUrl.trim(),
         })
-        .select('id, store_id, name, description, price_syp, is_available, is_archived')
+        .select('id, store_id, name, description, price_syp, is_available, is_archived, image_url')
         .single();
     return Map<String, dynamic>.from(row);
   }
@@ -746,17 +756,22 @@ class SupabaseShamOrderRepository implements ShamOrderRepository {
     required String description,
     required int priceSyp,
     required bool isAvailable,
+    String? imageUrl,
   }) async {
+    final payload = <String, dynamic>{
+      'name': name.trim(),
+      'description': description.trim(),
+      'price_syp': priceSyp,
+      'is_available': isAvailable,
+    };
+    if (imageUrl != null) {
+      payload['image_url'] = imageUrl.trim().isEmpty ? null : imageUrl.trim();
+    }
     final row = await _client
         .from('menu_items')
-        .update({
-          'name': name.trim(),
-          'description': description.trim(),
-          'price_syp': priceSyp,
-          'is_available': isAvailable,
-        })
+        .update(payload)
         .eq('id', menuItemId)
-        .select('id, store_id, name, description, price_syp, is_available, is_archived')
+        .select('id, store_id, name, description, price_syp, is_available, is_archived, image_url')
         .single();
     return Map<String, dynamic>.from(row);
   }
@@ -838,5 +853,24 @@ class SupabaseShamOrderRepository implements ShamOrderRepository {
           fileOptions: FileOptions(contentType: contentType, upsert: true),
         );
     return _client.storage.from('public-assets').getPublicUrl(storagePath);
+  }
+
+  @override
+  Future<String> adminUploadCatalogImage({
+    required String folder,
+    required String fileName,
+    required List<int> bytes,
+    required String contentType,
+  }) async {
+    final safeFolder = folder.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+    final safeName = fileName.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+    final storagePath =
+        '$safeFolder/${DateTime.now().millisecondsSinceEpoch}_$safeName';
+    await _client.storage.from('menu-images').uploadBinary(
+          storagePath,
+          Uint8List.fromList(bytes),
+          fileOptions: FileOptions(contentType: contentType, upsert: true),
+        );
+    return _client.storage.from('menu-images').getPublicUrl(storagePath);
   }
 }
